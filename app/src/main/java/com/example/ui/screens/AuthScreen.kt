@@ -71,6 +71,12 @@ private fun resolveDefaultWebClientId(context: Context): String? = try {
     null
 }
 
+private fun safeFirebaseAuth() = try {
+    Firebase.auth
+} catch (_: Exception) {
+    null
+}
+
 fun attemptAutoSignIn(
     context: Context,
     credentialManager: CredentialManager,
@@ -78,7 +84,11 @@ fun attemptAutoSignIn(
     onAuthSuccess: () -> Unit,
     onUnauthenticated: () -> Unit
 ) {
-    if (Firebase.auth.currentUser != null) {
+    val auth = safeFirebaseAuth() ?: run {
+        onUnauthenticated()
+        return
+    }
+    if (auth.currentUser != null) {
         onAuthSuccess()
         return
     }
@@ -103,7 +113,7 @@ fun attemptAutoSignIn(
             val cred = credentialManager.getCredential(activity, request).credential
             if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                 val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
-                Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
+                auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
                 onAuthSuccess()
             } else {
                 onUnauthenticated()
@@ -132,6 +142,10 @@ fun onGoogleSignInClicked(
         onAuthError("Google Sign-In is not configured for this build (missing google-services.json).")
         return
     }
+    val auth = safeFirebaseAuth() ?: run {
+        onAuthError("Firebase is unavailable in this build. Tap Continue as Guest to enter immediately.")
+        return
+    }
     val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
     val request = GetCredentialRequest.Builder()
         .addCredentialOption(signInOption)
@@ -141,7 +155,7 @@ fun onGoogleSignInClicked(
             val cred = credentialManager.getCredential(activity, request).credential
             if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                 val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
-                Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
+                auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
                 onAuthSuccess()
             } else {
                 onAuthError("Unexpected credential type returned.")
@@ -153,7 +167,10 @@ fun onGoogleSignInClicked(
             throw e
         } catch (e: Exception) {
             Log.e("Auth", "Google Sign-In failed", e)
-            onAuthError(e.localizedMessage ?: "Sign in failed. Please try again.")
+            onAuthError(
+                e.localizedMessage?.takeIf { it.isNotBlank() }
+                    ?: "Google Sign-In failed (check SHA-1 or use Continue as Guest)."
+            )
         }
     }
 }
@@ -170,7 +187,11 @@ fun boxloopSignOut(
             } catch (e: Exception) {
                 Log.w("Auth", "Failed to clear credential state: ${e.message}")
             } finally {
-                Firebase.auth.signOut()
+                try {
+                    safeFirebaseAuth()?.signOut()
+                } catch (e: Exception) {
+                    Log.w("Auth", "Firebase signOut error: ${e.message}")
+                }
                 onSignOutComplete()
             }
         }
@@ -180,6 +201,7 @@ fun boxloopSignOut(
 @Composable
 fun BoxloopAuthScreen(
     onAuthSuccess: () -> Unit,
+    onContinueAsGuest: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -363,8 +385,34 @@ fun BoxloopAuthScreen(
                 }
             }
 
+            OutlinedButton(
+                onClick = {
+                    errorMessage = null
+                    onContinueAsGuest()
+                },
+                enabled = !isLoading,
+                shape = RoundedCornerShape(50),
+                border = androidx.compose.foundation.BorderStroke(1.dp, NeonViolet.copy(alpha = 0.65f)),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    containerColor = GlassSurface,
+                    contentColor = SoftLavender
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp)
+                    .testTag("continue_as_guest_button")
+            ) {
+                Text(
+                    text = "Continue as Guest",
+                    color = SoftLavender,
+                    fontFamily = DisplayFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 14.5.sp
+                )
+            }
+
             Text(
-                text = "New players start with 10,000 coins & live cloud sync.",
+                text = "New players start with 10,000 coins. Guest progress saves locally on this device.",
                 color = TextMuted,
                 fontSize = 11.5.sp,
                 textAlign = TextAlign.Center

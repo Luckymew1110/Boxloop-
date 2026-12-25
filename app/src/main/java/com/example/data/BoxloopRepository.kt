@@ -21,10 +21,10 @@ import kotlin.random.Random
 class BoxloopRepository(
     private val db: FirebaseFirestore
 ) {
-    private val auth = Firebase.auth
+    private val auth get() = try { Firebase.auth } catch (_: Exception) { null }
 
     private fun requireUserId(): String {
-        return auth.currentUser?.uid
+        return auth?.currentUser?.uid
             ?: throw IllegalStateException("User must be signed in with Google before accessing Firestore.")
     }
 
@@ -202,19 +202,33 @@ class BoxloopRepository(
     }
 
     suspend fun updateUserCoins(delta: Long): Result<Unit> =
-        runCatchingMutation(OperationType.UPDATE, "users") {
-            val uid = requireUserId()
-            val ref = db.collection("users").document(uid)
-            val snap = ref.get().await()
-            val current = snap.getLong("coins") ?: 0L
-            val next = (current + delta).coerceIn(0L, 1_000_000_000L)
-            ref.update(
-                mapOf(
-                    "coins" to next,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
-        }
+        awardRewards(coinDelta = delta, charmDelta = 0L, winDelta = 0L)
+
+    suspend fun awardRewards(
+        coinDelta: Long,
+        charmDelta: Long = 0L,
+        winDelta: Long = 0L
+    ): Result<Unit> = runCatchingMutation(OperationType.UPDATE, "users") {
+        val uid = requireUserId()
+        val ref = db.collection("users").document(uid)
+        val snap = ref.get().await()
+        val currentCoins = snap.getLong("coins") ?: 10_000L
+        val currentCharm = snap.getLong("charm") ?: 0L
+        val currentWin = snap.getLong("winPoints") ?: 0L
+        val nextCoins = (currentCoins + coinDelta).coerceIn(0L, 1_000_000_000L)
+        val nextCharm = (currentCharm + charmDelta).coerceIn(0L, 1_000_000_000L)
+        val nextWin = (currentWin + winDelta).coerceIn(0L, 1_000_000_000L)
+        val nextLevel = ((nextCharm / 25_000L) + (nextWin / 10_000L) + 1L).coerceIn(1L, 200L)
+        ref.update(
+            mapOf(
+                "coins" to nextCoins,
+                "charm" to nextCharm,
+                "winPoints" to nextWin,
+                "level" to nextLevel,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+        ).await()
+    }
 
     suspend fun createRoom(
         roomId: String,
@@ -425,6 +439,26 @@ class BoxloopRepository(
             )
             db.collection("rooms").document(roomId).collection("giftEvents").add(eventPayload).await()
 
+            // Boost room PK score so live rankings & room progress respond in real time
+            try {
+                val roomRef = db.collection("rooms").document(roomId)
+                val roomSnap = roomRef.get().await()
+                if (roomSnap.exists()) {
+                    val leftScore = roomSnap.getLong("pkScoreLeft") ?: 0L
+                    val pkBoost = (totalCharm / 10L).coerceAtLeast(100L)
+                    roomRef.update(
+                        mapOf(
+                            "pkScoreLeft" to (leftScore + pkBoost),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    ).await()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Non-fatal if room doesn't exist or isn't updatable
+            }
+
             val chatText = if (isSelf) {
                 "self-gifted $giftEmoji $giftName ×$quantity (+$totalCharm Charm)"
             } else {
@@ -504,7 +538,7 @@ class BoxloopRepository(
             .firstOrNull()
         if (firestoreError == null && error is CancellationException) return
         val exceptionToLog = firestoreError ?: (error as? Exception)
-        if (exceptionToLog != null && auth.currentUser?.uid == uid) {
+        if (exceptionToLog != null && auth?.currentUser?.uid == uid) {
             handleFirestoreError(exceptionToLog, op, path)
         }
     }

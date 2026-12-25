@@ -203,6 +203,9 @@ fun ProfileScreen(
                         fontSize = 23.sp
                     )
                     VipBadge(level = user.vipLevel)
+                    if (state.isGuestMode) {
+                        InfoPill("Guest · Local", NeonViolet.copy(alpha = 0.25f), SoftLavender)
+                    }
                 }
                 // @handle with copy button
                 Row(
@@ -338,6 +341,7 @@ fun ProfileScreen(
     if (showSettings) {
         ProfileSettingsDialog(
             user = user,
+            isGuestMode = state.isGuestMode,
             onDismiss = { showSettings = false },
             onSave = { name, bio, avatarUrl ->
                 onSaveProfile(name, bio, avatarUrl)
@@ -461,6 +465,7 @@ private fun ProfileQuickMenuItem(
 @Composable
 private fun ProfileSettingsDialog(
     user: com.example.model.UserProfile,
+    isGuestMode: Boolean,
     onDismiss: () -> Unit,
     onSave: (String, String, String?) -> Unit,
     onSignOut: () -> Unit
@@ -529,7 +534,12 @@ private fun ProfileSettingsDialog(
                 ) {
                     Icon(Icons.Filled.Logout, null, tint = DangerRed, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("Sign Out", color = DangerRed, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                    Text(
+                        if (isGuestMode) "Exit Guest / Sign in with Google" else "Sign Out",
+                        color = DangerRed,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.5.sp
+                    )
                 }
             }
         },

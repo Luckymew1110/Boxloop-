@@ -26,6 +26,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.R
 import com.example.data.BoxloopRepository
+import com.example.data.GuestProgressStore
 import com.example.model.DiscoverSection
 import com.example.model.FamilyTab
 import com.example.model.NavTab
@@ -43,38 +44,106 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
-private fun FirebaseAuth.authStateFlow(): Flow<FirebaseUser?> = callbackFlow {
-    val listener = FirebaseAuth.AuthStateListener { trySend(it.currentUser) }
-    addAuthStateListener(listener)
-    awaitClose { removeAuthStateListener(listener) }
-}
-
-@Composable
-fun BoxloopApp() {
-    val auth = remember { Firebase.auth }
-    val currentUser by auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
-
-    val user = currentUser
-    if (user == null) {
-        BoxloopAuthScreen(onAuthSuccess = { })
-    } else {
-        key(user.uid) {
-            BoxloopAuthenticatedApp(currentUserId = user.uid)
+private fun safeAuthStateFlow(auth: FirebaseAuth?): Flow<FirebaseUser?> {
+    if (auth == null) return flowOf(null)
+    return callbackFlow {
+        val listener = FirebaseAuth.AuthStateListener { trySend(it.currentUser) }
+        try {
+            auth.addAuthStateListener(listener)
+        } catch (_: Exception) {
+            trySend(null)
+        }
+        awaitClose {
+            try {
+                auth.removeAuthStateListener(listener)
+            } catch (_: Exception) {
+            }
         }
     }
 }
 
 @Composable
-private fun BoxloopAuthenticatedApp(currentUserId: String) {
+fun BoxloopApp() {
+    val auth = remember {
+        try {
+            Firebase.auth
+        } catch (_: Exception) {
+            null
+        }
+    }
+    val initialUser = remember(auth) {
+        try {
+            auth?.currentUser
+        } catch (_: Exception) {
+            null
+        }
+    }
+    val authFlow = remember(auth) { safeAuthStateFlow(auth) }
+    val currentUser by authFlow.collectAsStateWithLifecycle(initialValue = initialUser)
+    var isGuestMode by remember { mutableStateOf(false) }
+
+    val user = currentUser
+    when {
+        user != null -> {
+            key(user.uid) {
+                BoxloopAuthenticatedApp(
+                    currentUserId = user.uid,
+                    isGuestMode = false,
+                    onExitGuest = { isGuestMode = false }
+                )
+            }
+        }
+
+        isGuestMode -> {
+            key("guest_local") {
+                BoxloopAuthenticatedApp(
+                    currentUserId = "guest_local",
+                    isGuestMode = true,
+                    onExitGuest = { isGuestMode = false }
+                )
+            }
+        }
+
+        else -> {
+            BoxloopAuthScreen(
+                onAuthSuccess = { isGuestMode = false },
+                onContinueAsGuest = { isGuestMode = true }
+            )
+        }
+    }
+}
+
+@Composable
+private fun BoxloopAuthenticatedApp(
+    currentUserId: String,
+    isGuestMode: Boolean,
+    onExitGuest: () -> Unit
+) {
     val vm: BoxloopViewModel = viewModel(
-        key = currentUserId,
+        key = if (isGuestMode) "guest_local" else currentUserId,
         factory = viewModelFactory {
             initializer {
                 val app = checkNotNull(this[APPLICATION_KEY])
-                val db = FirebaseFirestore.getInstance(app.getString(R.string.firestore_database_id))
-                BoxloopViewModel(BoxloopRepository(db), currentUserId)
+                val guestStore = GuestProgressStore(app)
+                val repo = if (!isGuestMode) {
+                    try {
+                        val db = FirebaseFirestore.getInstance(app.getString(R.string.firestore_database_id))
+                        BoxloopRepository(db)
+                    } catch (_: Exception) {
+                        null
+                    }
+                } else {
+                    null
+                }
+                BoxloopViewModel(
+                    repository = repo,
+                    currentUserId = currentUserId,
+                    isGuestMode = isGuestMode || repo == null,
+                    guestStore = guestStore
+                )
             }
         }
     )
@@ -115,7 +184,11 @@ private fun BoxloopAuthenticatedApp(currentUserId: String) {
     val handleSignOut: () -> Unit = {
         scope.launch {
             vm.onSignOutPrepare()
-            boxloopSignOut(credentialManager = credentialManager, scope = scope)
+            if (isGuestMode) {
+                onExitGuest()
+            } else {
+                boxloopSignOut(credentialManager = credentialManager, scope = scope)
+            }
         }
     }
 
@@ -284,9 +357,11 @@ private fun BoxloopAuthenticatedApp(currentUserId: String) {
                 game = game,
                 gameState = state.activeGameState,
                 currentUserId = currentUserId,
+                isGuestMode = state.isGuestMode,
                 onDismiss = vm::closeArcadeGame,
                 onJoinMatch = { vm.playArcadeTurn(takeTurn = false) },
                 onRollTurn = { vm.playArcadeTurn(takeTurn = true) },
+                onGameReward = vm::awardGameReward,
                 onOpenVoiceRoom = {
                     val roomId = game.roomId
                     vm.closeArcadeGame()

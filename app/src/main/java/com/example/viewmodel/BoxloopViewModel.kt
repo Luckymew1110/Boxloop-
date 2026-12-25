@@ -9,6 +9,8 @@ import com.example.data.FsGiftEvent
 import com.example.data.FsRoomMessage
 import com.example.data.FsUserProfile
 import com.example.data.FsVoiceRoom
+import com.example.data.GuestProgressStore
+import com.example.data.GuestSavedProgress
 import com.example.data.MockData
 import com.example.model.*
 import com.example.ui.theme.ElectricPurple
@@ -34,6 +36,7 @@ data class BoxloopUiState(
     val selectedTab: NavTab = NavTab.HOME,
     val discoverSection: DiscoverSection = DiscoverSection.RANKING,
     val currentUserId: String = "",
+    val isGuestMode: Boolean = false,
     val isCloudSyncing: Boolean = false,
     val cloudError: String? = null,
     val user: UserProfile = MockData.currentUser,
@@ -90,11 +93,19 @@ data class BoxloopUiState(
 }
 
 class BoxloopViewModel(
-    private val repository: BoxloopRepository,
-    private val currentUserId: String
+    private val repository: BoxloopRepository?,
+    private val currentUserId: String,
+    private val isGuestMode: Boolean = false,
+    private val guestStore: GuestProgressStore? = null
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(BoxloopUiState(currentUserId = currentUserId, isCloudSyncing = true))
+    private val _uiState = MutableStateFlow(
+        BoxloopUiState(
+            currentUserId = currentUserId,
+            isGuestMode = isGuestMode,
+            isCloudSyncing = !isGuestMode && repository != null
+        )
+    )
     val uiState: StateFlow<BoxloopUiState> = _uiState.asStateFlow()
 
     private var profileJob: Job? = null
@@ -111,21 +122,64 @@ class BoxloopViewModel(
     private var hasAttemptedDefaultRoom = false
 
     init {
-        val fbUser = try { Firebase.auth.currentUser } catch (_: Exception) { null }
-        val initialDisplayName = fbUser?.displayName?.takeIf { it.isNotBlank() } ?: "Boxloop Star"
-        val initialPhotoUrl = fbUser?.photoUrl?.toString()
-
-        _uiState.update { s ->
-            s.copy(
-                user = s.user.copy(
-                    id = currentUserId,
-                    name = initialDisplayName,
-                    coins = 10_000L,
-                    charmPoints = 0L,
-                    winPoints = 0L,
-                    customAvatarUri = initialPhotoUrl
+        if (isGuestMode || repository == null) {
+            val saved = guestStore?.load() ?: GuestSavedProgress()
+            _uiState.update { s ->
+                s.copy(
+                    isGuestMode = true,
+                    isCloudSyncing = false,
+                    user = s.user.copy(
+                        id = currentUserId,
+                        name = saved.name,
+                        handle = "@guest.box",
+                        bio = saved.bio,
+                        coins = saved.coins,
+                        charmPoints = saved.charm,
+                        winPoints = saved.winPoints,
+                        charmLevel = saved.level.coerceAtLeast(computeLevel(saved.charm, saved.winPoints)),
+                        receivedGiftCount = saved.receivedGiftCount,
+                        customAvatarUri = saved.avatarUrl,
+                        customCoverUri = saved.coverUrl
+                    ),
+                    dailyTaskProgress = saved.dailyTaskProgress
                 )
-            )
+            }
+        } else {
+            val fbUser = try { Firebase.auth.currentUser } catch (_: Exception) { null }
+            val initialDisplayName = fbUser?.displayName?.takeIf { it.isNotBlank() } ?: "Boxloop Star"
+            val initialPhotoUrl = fbUser?.photoUrl?.toString()
+
+            _uiState.update { s ->
+                s.copy(
+                    user = s.user.copy(
+                        id = currentUserId,
+                        name = initialDisplayName,
+                        coins = 10_000L,
+                        charmPoints = 0L,
+                        winPoints = 0L,
+                        charmLevel = 1,
+                        customAvatarUri = initialPhotoUrl
+                    )
+                )
+            }
+
+            // Bootstrap cloud profile & start real-time listeners safely
+            viewModelScope.launch {
+                try {
+                    val ensureResult = repository.ensureUserProfile(
+                        displayName = initialDisplayName,
+                        photoUrl = initialPhotoUrl
+                    )
+                    ensureResult.onFailure { error ->
+                        _uiState.update { it.copy(isCloudSyncing = false, cloudError = userFriendlyError(error)) }
+                    }
+                    startCoreListeners(initialDisplayName, initialPhotoUrl)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    _uiState.update { it.copy(isCloudSyncing = false, cloudError = userFriendlyError(e)) }
+                }
+            }
         }
 
         // Rotate global live gift ticker and tick event countdown timer
@@ -150,24 +204,13 @@ class BoxloopViewModel(
                 }
             }
         }
-
-        // Bootstrap cloud profile & start real-time listeners
-        viewModelScope.launch {
-            val ensureResult = repository.ensureUserProfile(
-                displayName = initialDisplayName,
-                photoUrl = initialPhotoUrl
-            )
-            ensureResult.onFailure { error ->
-                _uiState.update { it.copy(isCloudSyncing = false, cloudError = userFriendlyError(error)) }
-            }
-            startCoreListeners(initialDisplayName, initialPhotoUrl)
-        }
     }
 
     private fun startCoreListeners(fallbackName: String, fallbackPhoto: String?) {
+        val repo = repository ?: return
         profileJob?.cancel()
         profileJob = viewModelScope.launch {
-            repository.observeMyProfile(currentUserId)
+            repo.observeMyProfile(currentUserId)
                 .catch { error -> handleStreamError(error) }
                 .collect { fsProfile ->
                     if (fsProfile != null) {
@@ -473,9 +516,11 @@ class BoxloopViewModel(
         roomGiftsJob?.cancel()
         hasPrimedGiftEvents = false
         seenGiftEventIds.clear()
+        val repo = repository ?: return
+        if (isGuestMode) return
 
         roomMessagesJob = viewModelScope.launch {
-            repository.observeRoomMessages(roomId, currentUserId)
+            repo.observeRoomMessages(roomId, currentUserId)
                 .catch { error -> handleStreamError(error) }
                 .collect { fsMsgs ->
                     if (fsMsgs.isEmpty()) return@collect
@@ -503,7 +548,7 @@ class BoxloopViewModel(
         }
 
         roomGiftsJob = viewModelScope.launch {
-            repository.observeGiftEvents(roomId, currentUserId)
+            repo.observeGiftEvents(roomId, currentUserId)
                 .catch { error -> handleStreamError(error) }
                 .collect { events ->
                     if (!hasPrimedGiftEvents) {
@@ -613,23 +658,28 @@ class BoxloopViewModel(
         roomHostIds[newId] = currentUserId
         _uiState.update { it.copy(rooms = listOf(room) + it.rooms) }
         openRoom(newId)
-        showToast("Creating \"$cleanTitle\" live...")
 
-        viewModelScope.launch {
-            repository.createRoom(
-                roomId = newId,
-                title = cleanTitle,
-                hostName = me.name,
-                hostVip = me.vipLevel.toLong(),
-                roomLevel = 1L,
-                category = category,
-                gameType = if (category == "Games") tag else "Parties",
-                tags = listOf(tag, "New"),
-                themeStyle = theme.name,
-                announcement = announcement,
-                hostSeatAvatarUrl = me.customAvatarUri?.takeIf { it.startsWith("http") }
-            ).onFailure { showToast(userFriendlyError(it)) }
-                .onSuccess { showToast("Room \"$cleanTitle\" is live!") }
+        val repo = repository
+        if (repo != null && !isGuestMode) {
+            showToast("Creating \"$cleanTitle\" live...")
+            viewModelScope.launch {
+                repo.createRoom(
+                    roomId = newId,
+                    title = cleanTitle,
+                    hostName = me.name,
+                    hostVip = me.vipLevel.toLong(),
+                    roomLevel = 1L,
+                    category = category,
+                    gameType = if (category == "Games") tag else "Parties",
+                    tags = listOf(tag, "New"),
+                    themeStyle = theme.name,
+                    announcement = announcement,
+                    hostSeatAvatarUrl = me.customAvatarUri?.takeIf { it.startsWith("http") }
+                ).onFailure { showToast(userFriendlyError(it)) }
+                    .onSuccess { showToast("Room \"$cleanTitle\" is live!") }
+            }
+        } else {
+            showToast("Room \"$cleanTitle\" created!")
         }
     }
 
@@ -736,11 +786,12 @@ class BoxloopViewModel(
     }
 
     private fun syncSeatsToFirestore(roomId: String, seats: List<VoiceSeat>) {
-        if (!isLiveRoom(roomId)) return
+        val repo = repository ?: return
+        if (isGuestMode || !isLiveRoom(roomId)) return
         val self = _uiState.value.user
         val payload = buildSeatsPayload(seats, self)
         viewModelScope.launch {
-            repository.updateRoomSeats(roomId, payload)
+            repo.updateRoomSeats(roomId, payload)
                 .onFailure { showToast(userFriendlyError(it)) }
         }
     }
@@ -750,7 +801,9 @@ class BoxloopViewModel(
         val roomId = _uiState.value.activeRoomId ?: return
         if (clean.isEmpty()) return
         val user = _uiState.value.user
-        if (!isLiveRoom(roomId)) {
+        bumpDailyTaskProgress(0.03f)
+        val repo = repository
+        if (repo == null || isGuestMode || !isLiveRoom(roomId)) {
             appendRoomMessage(
                 roomId,
                 RoomMessage(
@@ -764,7 +817,7 @@ class BoxloopViewModel(
             return
         }
         viewModelScope.launch {
-            repository.sendRoomMessage(
+            repo.sendRoomMessage(
                 roomId = roomId,
                 senderName = user.name,
                 vipLevel = user.vipLevel.toLong(),
@@ -777,7 +830,9 @@ class BoxloopViewModel(
     fun sendRoomEmote(emoji: String) {
         val roomId = _uiState.value.activeRoomId ?: return
         val user = _uiState.value.user
-        if (!isLiveRoom(roomId)) {
+        bumpDailyTaskProgress(0.02f)
+        val repo = repository
+        if (repo == null || isGuestMode || !isLiveRoom(roomId)) {
             appendRoomMessage(
                 roomId,
                 RoomMessage(
@@ -792,7 +847,7 @@ class BoxloopViewModel(
             return
         }
         viewModelScope.launch {
-            repository.sendRoomMessage(
+            repo.sendRoomMessage(
                 roomId = roomId,
                 senderName = user.name,
                 vipLevel = user.vipLevel.toLong(),
@@ -808,7 +863,9 @@ class BoxloopViewModel(
         val roll = Random.nextInt(1, 7)
         val user = _uiState.value.user
         val text = "rolled a 🎲 $roll!"
-        if (!isLiveRoom(roomId)) {
+        bumpDailyTaskProgress(0.02f)
+        val repo = repository
+        if (repo == null || isGuestMode || !isLiveRoom(roomId)) {
             appendRoomMessage(
                 roomId,
                 RoomMessage(
@@ -822,7 +879,7 @@ class BoxloopViewModel(
             return
         }
         viewModelScope.launch {
-            repository.sendRoomMessage(
+            repo.sendRoomMessage(
                 roomId = roomId,
                 senderName = user.name,
                 vipLevel = user.vipLevel.toLong(),
@@ -904,12 +961,66 @@ class BoxloopViewModel(
             val updatedGifts = if (isPackage) {
                 s.gifts.map { if (it.id == gift.id) it.copy(ownedCount = (it.ownedCount - quantity).coerceAtLeast(0)) else it }
             } else s.gifts
+
+            val nextCoins = (s.user.coins - totalCost).coerceAtLeast(0L)
+            val nextCharm = s.user.charmPoints + if (isSelf) totalCharm else (totalCharm / 4L).coerceAtLeast(20L)
+            val nextWin = s.user.winPoints + (totalCharm / 4L).coerceAtLeast(10L)
+            val nextLevel = computeLevel(nextCharm, nextWin)
+            val updatedUser = s.user.copy(
+                coins = nextCoins,
+                charmPoints = nextCharm,
+                winPoints = nextWin,
+                charmLevel = nextLevel,
+                receivedGiftCount = s.user.receivedGiftCount + if (isSelf) quantity else 0
+            )
+
+            val updatedRooms = s.activeRoomId?.let { rid ->
+                s.rooms.map { room ->
+                    if (room.id != rid) room
+                    else {
+                        val pkAdd = (totalCharm / 10L).toInt().coerceAtLeast(100)
+                        val newLeft = if (room.isPkActive) room.pkScoreLeft + pkAdd else room.pkScoreLeft
+                        val levelUps = (newLeft / 100_000) - (room.pkScoreLeft / 100_000)
+                        room.copy(
+                            pkScoreLeft = newLeft,
+                            level = (room.level + levelUps.coerceAtLeast(0)).coerceAtLeast(1)
+                        )
+                    }
+                }
+            } ?: s.rooms
+
             s.copy(
+                user = updatedUser,
                 gifts = updatedGifts,
+                rooms = updatedRooms,
+                dailyTaskProgress = (s.dailyTaskProgress + 0.08f).coerceAtMost(1f),
                 isGiftDrawerOpen = false,
                 activeGiftAnimation = anim,
                 vipEntryBanner = if (gift.isLuxury) "${s.user.name} sent ${gift.name} ×$quantity!" else s.vipEntryBanner
             )
+        }
+        persistGuestIfNeeded()
+
+        val roomId = state.activeRoomId?.takeIf { isLiveRoom(it) }
+        val repo = repository
+        if (repo == null || isGuestMode || roomId == null) {
+            state.activeRoomId?.let { rid ->
+                appendRoomMessage(
+                    rid,
+                    RoomMessage(
+                        id = UUID.randomUUID().toString(),
+                        senderName = state.user.name,
+                        vipLevel = state.user.vipLevel,
+                        text = if (isSelf) {
+                            "self-gifted ${gift.emoji} ${gift.name} ×$quantity (+${formatCompact(totalCharm)} Charm)"
+                        } else {
+                            "sent ${gift.emoji} ${gift.name} ×$quantity to $recipientName"
+                        },
+                        kind = MessageKind.GIFT_ALERT,
+                        giftValue = if (isPackage) totalCharm else totalCost
+                    )
+                )
+            }
         }
 
         viewModelScope.launch {
@@ -919,22 +1030,23 @@ class BoxloopViewModel(
             }
         }
 
-        val roomId = state.activeRoomId?.takeIf { isLiveRoom(it) }
-        viewModelScope.launch {
-            repository.sendGiftRealtime(
-                roomId = roomId,
-                senderName = state.user.name,
-                senderVip = state.user.vipLevel.toLong(),
-                recipientId = targetUid,
-                recipientName = if (isSelf) state.user.name else recipientName,
-                giftId = gift.id,
-                giftName = gift.name,
-                giftEmoji = gift.emoji,
-                unitPrice = if (isPackage) 0L else gift.price,
-                unitCharmBoost = gift.charmBoost,
-                quantity = quantity.toLong()
-            ).onFailure { error ->
-                showToast(userFriendlyError(error))
+        if (repo != null && !isGuestMode) {
+            viewModelScope.launch {
+                repo.sendGiftRealtime(
+                    roomId = roomId,
+                    senderName = state.user.name,
+                    senderVip = state.user.vipLevel.toLong(),
+                    recipientId = targetUid,
+                    recipientName = if (isSelf) state.user.name else recipientName,
+                    giftId = gift.id,
+                    giftName = gift.name,
+                    giftEmoji = gift.emoji,
+                    unitPrice = if (isPackage) 0L else gift.price,
+                    unitCharmBoost = gift.charmBoost,
+                    quantity = quantity.toLong()
+                ).onFailure { error ->
+                    showToast(userFriendlyError(error))
+                }
             }
         }
     }
@@ -951,11 +1063,12 @@ class BoxloopViewModel(
                 rooms = state.rooms.map { if (it.id == roomId) it.copy(customBgUri = uriString) else it }
             )
         }
-        if (uriString.startsWith("http", ignoreCase = true) && isLiveRoom(roomId)) {
+        val repo = repository
+        if (uriString.startsWith("http", ignoreCase = true) && repo != null && !isGuestMode && isLiveRoom(roomId)) {
             val room = _uiState.value.rooms.find { it.id == roomId }
             if (room != null) {
                 viewModelScope.launch {
-                    repository.updateRoomSettings(roomId, room.title, room.announcement, uriString)
+                    repo.updateRoomSettings(roomId, room.title, room.announcement, uriString)
                         .onFailure { showToast(userFriendlyError(it)) }
                 }
             }
@@ -984,9 +1097,10 @@ class BoxloopViewModel(
                 }
             )
         }
-        if (isLiveRoom(roomId)) {
+        val repo = repository
+        if (repo != null && !isGuestMode && isLiveRoom(roomId)) {
             viewModelScope.launch {
-                repository.updateRoomSettings(roomId, cleanTitle, cleanNotice, cleanBg)
+                repo.updateRoomSettings(roomId, cleanTitle, cleanNotice, cleanBg)
                     .onSuccess { showToast("Room settings saved live!") }
                     .onFailure { showToast(userFriendlyError(it)) }
             }
@@ -997,10 +1111,12 @@ class BoxloopViewModel(
 
     fun updateUserAvatar(uriString: String) {
         _uiState.update { it.copy(user = it.user.copy(customAvatarUri = uriString)) }
-        if (uriString.startsWith("http", ignoreCase = true)) {
+        persistGuestIfNeeded()
+        val repo = repository
+        if (uriString.startsWith("http", ignoreCase = true) && repo != null && !isGuestMode) {
             val me = _uiState.value.user
             viewModelScope.launch {
-                repository.updateUserProfile(me.name, me.bio, avatarUrl = uriString)
+                repo.updateUserProfile(me.name, me.bio, avatarUrl = uriString)
                     .onFailure { showToast(userFriendlyError(it)) }
             }
         }
@@ -1009,10 +1125,12 @@ class BoxloopViewModel(
 
     fun updateUserCover(uriString: String) {
         _uiState.update { it.copy(user = it.user.copy(customCoverUri = uriString)) }
-        if (uriString.startsWith("http", ignoreCase = true)) {
+        persistGuestIfNeeded()
+        val repo = repository
+        if (uriString.startsWith("http", ignoreCase = true) && repo != null && !isGuestMode) {
             val me = _uiState.value.user
             viewModelScope.launch {
-                repository.updateUserProfile(me.name, me.bio, coverUrl = uriString)
+                repo.updateUserProfile(me.name, me.bio, coverUrl = uriString)
                     .onFailure { showToast(userFriendlyError(it)) }
             }
         }
@@ -1034,13 +1152,19 @@ class BoxloopViewModel(
                 )
             )
         }
-        viewModelScope.launch {
-            repository.updateUserProfile(
-                name = cleanName,
-                bio = cleanBio,
-                avatarUrl = cleanAvatar
-            ).onSuccess { showToast("Profile synced to cloud!") }
-                .onFailure { showToast(userFriendlyError(it)) }
+        persistGuestIfNeeded()
+        val repo = repository
+        if (repo != null && !isGuestMode) {
+            viewModelScope.launch {
+                repo.updateUserProfile(
+                    name = cleanName,
+                    bio = cleanBio,
+                    avatarUrl = cleanAvatar
+                ).onSuccess { showToast("Profile synced to cloud!") }
+                    .onFailure { showToast(userFriendlyError(it)) }
+            }
+        } else {
+            showToast("Profile saved locally!")
         }
     }
 
@@ -1102,7 +1226,11 @@ class BoxloopViewModel(
                 )
             )
         }
-        viewModelScope.launch { repository.updateUserCoins(-amount) }
+        val repo = repository
+        if (repo != null && !isGuestMode) {
+            viewModelScope.launch { repo.awardRewards(-amount, charmDelta = amount / 4L, winDelta = 500L) }
+        }
+        persistGuestIfNeeded()
         showToast("Donated ${formatCompact(amount)} coins to VOID REIGN!")
     }
 
@@ -1113,8 +1241,15 @@ class BoxloopViewModel(
             val ms = fam.milestones.find { it.id == milestoneId } ?: return@update s
             if (ms.isClaimed || fam.activeness < ms.targetPoints) return@update s
             rewardGranted = true
+            val nextCharm = s.user.charmPoints + 5_000L
+            val nextWin = s.user.winPoints + 2_500L
             s.copy(
-                user = s.user.copy(coins = s.user.coins + 25_000L),
+                user = s.user.copy(
+                    coins = s.user.coins + 25_000L,
+                    charmPoints = nextCharm,
+                    winPoints = nextWin,
+                    charmLevel = computeLevel(nextCharm, nextWin)
+                ),
                 family = fam.copy(
                     gachaCards = fam.gachaCards + 2,
                     milestones = fam.milestones.map { if (it.id == milestoneId) it.copy(isClaimed = true) else it }
@@ -1122,8 +1257,12 @@ class BoxloopViewModel(
             )
         }
         if (rewardGranted) {
-            viewModelScope.launch { repository.updateUserCoins(25_000L) }
-            showToast("Chest claimed! +25K Coins & +2 Gacha Cards")
+            val repo = repository
+            if (repo != null && !isGuestMode) {
+                viewModelScope.launch { repo.awardRewards(25_000L, 5_000L, 2_500L) }
+            }
+            persistGuestIfNeeded()
+            showToast("Chest claimed! +25K Coins & +5K Charm")
         }
     }
 
@@ -1135,20 +1274,29 @@ class BoxloopViewModel(
             return
         }
         _uiState.update { s ->
+            val nextCharm = s.user.charmPoints + 2_000L
+            val nextWin = s.user.winPoints + 1_500L
             s.copy(
-                user = s.user.copy(coins = s.user.coins + task.rewardCoins),
+                user = s.user.copy(
+                    coins = s.user.coins + task.rewardCoins,
+                    charmPoints = nextCharm,
+                    winPoints = nextWin,
+                    charmLevel = computeLevel(nextCharm, nextWin)
+                ),
                 family = s.family.copy(
                     gachaCards = s.family.gachaCards + if (task.rewardLabel.contains("Gacha")) 2 else 0,
                     activeness = (s.family.activeness + 15_000L).coerceAtMost(s.family.activenessTarget),
                     tasks = s.family.tasks.map { if (it.id == taskId) it.copy(isClaimed = true) else it }
                 ),
-                dailyTaskProgress = (s.dailyTaskProgress + 0.12f).coerceAtMost(1f)
+                dailyTaskProgress = (s.dailyTaskProgress + 0.15f).coerceAtMost(1f)
             )
         }
-        if (task.rewardCoins > 0L) {
-            viewModelScope.launch { repository.updateUserCoins(task.rewardCoins) }
+        val repo = repository
+        if (repo != null && !isGuestMode) {
+            viewModelScope.launch { repo.awardRewards(task.rewardCoins, 2_000L, 1_500L) }
         }
-        showToast("Claimed ${task.rewardLabel}!")
+        persistGuestIfNeeded()
+        showToast("Claimed ${task.rewardLabel} (+2K Charm)!")
     }
 
     fun spinFamilyGacha() {
@@ -1165,25 +1313,62 @@ class BoxloopViewModel(
         )
         val (label, coins) = rewards.random()
         _uiState.update { s ->
+            val nextCharm = s.user.charmPoints + 1_000L
             s.copy(
-                user = s.user.copy(coins = s.user.coins + coins),
+                user = s.user.copy(
+                    coins = s.user.coins + coins,
+                    charmPoints = nextCharm,
+                    charmLevel = computeLevel(nextCharm, s.user.winPoints)
+                ),
                 family = s.family.copy(gachaCards = s.family.gachaCards - 1),
                 gachaRewardText = label
             )
         }
-        viewModelScope.launch { repository.updateUserCoins(coins) }
+        val repo = repository
+        if (repo != null && !isGuestMode) {
+            viewModelScope.launch { repo.awardRewards(coins, 1_000L, 500L) }
+        }
+        persistGuestIfNeeded()
     }
 
     fun dismissGachaReward() {
         _uiState.update { it.copy(gachaRewardText = null) }
     }
 
+    fun awardGameReward(coinDelta: Long, charmDelta: Long, winDelta: Long, message: String) {
+        _uiState.update { s ->
+            val nextCoins = (s.user.coins + coinDelta).coerceAtLeast(0L)
+            val nextCharm = s.user.charmPoints + charmDelta
+            val nextWin = s.user.winPoints + winDelta
+            s.copy(
+                user = s.user.copy(
+                    coins = nextCoins,
+                    charmPoints = nextCharm,
+                    winPoints = nextWin,
+                    charmLevel = computeLevel(nextCharm, nextWin)
+                ),
+                dailyTaskProgress = (s.dailyTaskProgress + 0.05f).coerceAtMost(1f)
+            )
+        }
+        persistGuestIfNeeded()
+        val repo = repository
+        if (repo != null && !isGuestMode) {
+            viewModelScope.launch {
+                repo.awardRewards(coinDelta, charmDelta, winDelta)
+                    .onFailure { showToast(userFriendlyError(it)) }
+            }
+        }
+        showToast(message)
+    }
+
     // Real-time Multiplayer Arcade Game Listener (/games/{gameId})
     fun openArcadeGame(game: ArcadeGame) {
         _uiState.update { it.copy(activeGame = game, activeGameState = null) }
         gameStateJob?.cancel()
+        val repo = repository
+        if (repo == null || isGuestMode) return
         gameStateJob = viewModelScope.launch {
-            repository.observeGameState(game.id, currentUserId)
+            repo.observeGameState(game.id, currentUserId)
                 .catch { error -> handleStreamError(error) }
                 .collect { fsGame ->
                     _uiState.update { it.copy(activeGameState = fsGame) }
@@ -1198,9 +1383,11 @@ class BoxloopViewModel(
 
     fun playArcadeTurn(takeTurn: Boolean) {
         val game = _uiState.value.activeGame ?: return
+        val repo = repository
+        if (repo == null || isGuestMode) return
         val playerName = _uiState.value.user.name
         viewModelScope.launch {
-            repository.joinOrPlayGame(
+            repo.joinOrPlayGame(
                 gameId = game.id,
                 gameType = game.title.uppercase().replace(" ", "_"),
                 playerName = playerName,
@@ -1280,13 +1467,45 @@ class BoxloopViewModel(
         roomMessagesJob?.cancel()
         roomGiftsJob?.cancel()
         gameStateJob?.cancel()
+        persistGuestIfNeeded()
+        val repo = repository ?: return
+        if (isGuestMode) return
         withContext(NonCancellable) {
             try {
-                repository.setUserOnline(currentUserId, false)
+                repo.setUserOnline(currentUserId, false)
             } catch (_: Exception) {
                 // Best-effort offline update
             }
         }
+    }
+
+    private fun computeLevel(charm: Long, win: Long): Int =
+        ((charm / 25_000L) + (win / 10_000L) + 1L).toInt().coerceIn(1, 200)
+
+    private fun bumpDailyTaskProgress(delta: Float) {
+        _uiState.update { s ->
+            s.copy(dailyTaskProgress = (s.dailyTaskProgress + delta).coerceAtMost(1f))
+        }
+        persistGuestIfNeeded()
+    }
+
+    private fun persistGuestIfNeeded() {
+        if (!isGuestMode) return
+        val s = _uiState.value
+        guestStore?.save(
+            GuestSavedProgress(
+                name = s.user.name,
+                bio = s.user.bio,
+                avatarUrl = s.user.customAvatarUri,
+                coverUrl = s.user.customCoverUri,
+                coins = s.user.coins,
+                charm = s.user.charmPoints,
+                winPoints = s.user.winPoints,
+                level = s.user.charmLevel,
+                receivedGiftCount = s.user.receivedGiftCount,
+                dailyTaskProgress = s.dailyTaskProgress
+            )
+        )
     }
 
     fun showToast(msg: String) {
