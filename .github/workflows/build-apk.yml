@@ -100,6 +100,20 @@ jobs:
           fi
           echo "Temporary debug keystore verified at $KEYSTORE_PATH ($(stat -c%s "$KEYSTORE_PATH") bytes)."
 
+      - name: Print debug keystore SHA-1 and SHA-256
+        shell: bash
+        run: |
+          set -euo pipefail
+          KEYTOOL_BIN="${JAVA_HOME}/bin/keytool"
+          if [[ ! -x "$KEYTOOL_BIN" ]]; then
+            KEYTOOL_BIN="keytool"
+          fi
+          "$KEYTOOL_BIN" -list -v \
+            -keystore debug.keystore \
+            -alias androiddebugkey \
+            -storepass android \
+            -keypass android
+
       - name: Build debug APK
         shell: bash
         run: |
