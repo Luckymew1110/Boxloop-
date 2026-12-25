@@ -14,11 +14,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.credentials.CredentialManager
+import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.R
+import com.example.data.BoxloopRepository
 import com.example.model.DiscoverSection
 import com.example.model.FamilyTab
 import com.example.model.NavTab
@@ -27,10 +34,53 @@ import com.example.ui.components.GiftEffectOverlay
 import com.example.ui.screens.*
 import com.example.ui.theme.*
 import com.example.viewmodel.BoxloopViewModel
+import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseUser
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.launch
+
+private fun FirebaseAuth.authStateFlow(): Flow<FirebaseUser?> = callbackFlow {
+    val listener = FirebaseAuth.AuthStateListener { trySend(it.currentUser) }
+    addAuthStateListener(listener)
+    awaitClose { removeAuthStateListener(listener) }
+}
 
 @Composable
-fun BoxloopApp(vm: BoxloopViewModel = viewModel()) {
+fun BoxloopApp() {
+    val auth = remember { Firebase.auth }
+    val currentUser by auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
+
+    val user = currentUser
+    if (user == null) {
+        BoxloopAuthScreen(onAuthSuccess = { })
+    } else {
+        key(user.uid) {
+            BoxloopAuthenticatedApp(currentUserId = user.uid)
+        }
+    }
+}
+
+@Composable
+private fun BoxloopAuthenticatedApp(currentUserId: String) {
+    val vm: BoxloopViewModel = viewModel(
+        key = currentUserId,
+        factory = viewModelFactory {
+            initializer {
+                val app = checkNotNull(this[APPLICATION_KEY])
+                val db = FirebaseFirestore.getInstance(app.getString(R.string.firestore_database_id))
+                BoxloopViewModel(BoxloopRepository(db), currentUserId)
+            }
+        }
+    )
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val credentialManager = remember(context) { CredentialManager.create(context) }
     val state by vm.uiState.collectAsStateWithLifecycle()
 
     // Zero-permission Android Photo Picker launchers (Google Play Policy compliant)
@@ -62,6 +112,13 @@ fun BoxloopApp(vm: BoxloopViewModel = viewModel()) {
         }
     }
 
+    val handleSignOut: () -> Unit = {
+        scope.launch {
+            vm.onSignOutPrepare()
+            boxloopSignOut(credentialManager = credentialManager, scope = scope)
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -88,7 +145,9 @@ fun BoxloopApp(vm: BoxloopViewModel = viewModel()) {
                     onRollDice = vm::rollDiceInRoom,
                     onToggleMusic = vm::toggleMusicPlayback,
                     onSelectTrack = vm::selectTrack,
-                    onSaveSettings = vm::updateRoomSettings,
+                    onSaveSettings = { title, notice, bgUrl ->
+                        vm.updateRoomSettings(title, notice, bgUrl)
+                    },
                     onUploadBg = { roomBgPicker.launch(imagePickerRequest) },
                     onToast = vm::showToast
                 )
@@ -146,6 +205,8 @@ fun BoxloopApp(vm: BoxloopViewModel = viewModel()) {
                         onOpenItems = { vm.selectTab(NavTab.PROFILE) },
                         onOpenProfile = { vm.selectTab(NavTab.PROFILE) },
                         onOpenGiftDrawer = { vm.openGiftDrawer("You") },
+                        onOpenArcadeGame = vm::openArcadeGame,
+                        onDismissCloudError = vm::clearCloudError,
                         modifier = contentModifier
                     )
 
@@ -182,6 +243,7 @@ fun BoxloopApp(vm: BoxloopViewModel = viewModel()) {
                         onDismissGacha = vm::dismissGachaReward,
                         onUpdateMotto = vm::updateFamilyMotto,
                         onOpenRoom = vm::openRoom,
+                        onOpenArcadeGame = vm::openArcadeGame,
                         modifier = contentModifier
                     )
 
@@ -189,13 +251,16 @@ fun BoxloopApp(vm: BoxloopViewModel = viewModel()) {
                         state = state,
                         onUploadAvatar = { avatarPicker.launch(imagePickerRequest) },
                         onUploadCover = { coverPicker.launch(imagePickerRequest) },
-                        onSaveProfile = vm::updateProfileDetails,
+                        onSaveProfile = { name, bio, avatarUrl ->
+                            vm.updateProfileDetails(name, bio, avatarUrl)
+                        },
                         onOpenFamily = {
                             vm.setDiscoverSection(DiscoverSection.FAMILY)
                             vm.selectTab(NavTab.DISCOVER)
                         },
                         onOpenGiftDrawer = { vm.openGiftDrawer("You") },
                         onToggleEquip = vm::toggleEquipItem,
+                        onSignOut = handleSignOut,
                         onToast = vm::showToast,
                         modifier = contentModifier
                     )
@@ -211,6 +276,23 @@ fun BoxloopApp(vm: BoxloopViewModel = viewModel()) {
                     )
                 }
             }
+        }
+
+        // Real-time Multiplayer Arcade Game Modal (/games/{gameId})
+        state.activeGame?.let { game ->
+            MultiplayerGameDialog(
+                game = game,
+                gameState = state.activeGameState,
+                currentUserId = currentUserId,
+                onDismiss = vm::closeArcadeGame,
+                onJoinMatch = { vm.playArcadeTurn(takeTurn = false) },
+                onRollTurn = { vm.playArcadeTurn(takeTurn = true) },
+                onOpenVoiceRoom = {
+                    val roomId = game.roomId
+                    vm.closeArcadeGame()
+                    vm.openRoom(roomId)
+                }
+            )
         }
 
         // Global Gift Drawer Modal Bottom Sheet

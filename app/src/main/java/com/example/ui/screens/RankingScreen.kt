@@ -49,8 +49,111 @@ fun RankingScreen(
     onGetGifts: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val entries = remember(state.selectedRankCategory, state.selectedRankTime) {
-        MockData.leaderboardFor(state.selectedRankCategory, state.selectedRankTime)
+    val entries = remember(state.selectedRankCategory, state.selectedRankTime, state.liveUsers, state.liveRooms) {
+        val palettes = listOf(
+            Color(0xFFF5C542) to Color(0xFFD97706),
+            Color(0xFFC084FC) to Color(0xFF7C3AED),
+            Color(0xFFEC4899) to Color(0xFF9333EA),
+            Color(0xFF38BDF8) to Color(0xFF6366F1),
+            Color(0xFF22C55E) to Color(0xFF0EA5E9),
+            Color(0xFFF97316) to Color(0xFFEC4899)
+        )
+        val liveEntries = when (state.selectedRankCategory) {
+            RankCategory.POPULARITY, RankCategory.BFF -> state.liveUsers
+                .sortedByDescending { it.charm }
+                .mapIndexed { idx, fs ->
+                    val pal = palettes[idx % palettes.size]
+                    LeaderboardEntry(
+                        rank = idx + 1,
+                        name = fs.name.ifEmpty { "Player" },
+                        subtitle = if (fs.userId == state.currentUserId) "You · LV.${fs.level}" else "Live · LV.${fs.level}",
+                        vipLevel = fs.vipLevel.toInt().coerceAtLeast(1),
+                        points = fs.charm,
+                        delta = if (fs.online) "LIVE" else "Active",
+                        colorStart = pal.first,
+                        colorEnd = pal.second,
+                        badgeText = when (idx) { 0 -> "CROWN"; 1 -> "ELITE"; 2 -> "RISING"; else -> null }
+                    )
+                }
+            RankCategory.VIP -> state.liveUsers
+                .sortedByDescending { it.vipLevel * 100_000L + it.winPoints }
+                .mapIndexed { idx, fs ->
+                    val pal = palettes[idx % palettes.size]
+                    LeaderboardEntry(
+                        rank = idx + 1,
+                        name = fs.name.ifEmpty { "Player" },
+                        subtitle = "VIP ${fs.vipLevel} · Win ${BoxloopViewModel.formatCompact(fs.winPoints)}",
+                        vipLevel = fs.vipLevel.toInt().coerceAtLeast(1),
+                        points = fs.winPoints + fs.charm / 2L,
+                        delta = if (fs.online) "LIVE" else "Active",
+                        colorStart = pal.first,
+                        colorEnd = pal.second
+                    )
+                }
+            RankCategory.ROOM -> state.liveRooms
+                .sortedByDescending { it.onlineCount * 1000L + it.pkScoreLeft + it.pkScoreRight }
+                .mapIndexed { idx, r ->
+                    val pal = palettes[idx % palettes.size]
+                    LeaderboardEntry(
+                        rank = idx + 1,
+                        name = r.title.ifEmpty { "Live Room" },
+                        subtitle = "ID: ${r.roomId} · LV.${r.roomLevel}",
+                        vipLevel = r.hostVip.toInt().coerceAtLeast(1),
+                        points = (r.onlineCount * 1000L) + r.pkScoreLeft + r.pkScoreRight,
+                        delta = "${r.onlineCount} online",
+                        colorStart = pal.first,
+                        colorEnd = pal.second
+                    )
+                }
+            RankCategory.CP -> state.liveUsers
+                .filter { !it.cpPartnerName.isNullOrBlank() }
+                .sortedByDescending { it.charm }
+                .mapIndexed { idx, fs ->
+                    val pal = palettes[idx % palettes.size]
+                    LeaderboardEntry(
+                        rank = idx + 1,
+                        name = "${fs.name} & ${fs.cpPartnerName}",
+                        subtitle = "Live CP Bond · LV.${fs.level}",
+                        vipLevel = fs.vipLevel.toInt().coerceAtLeast(1),
+                        points = fs.charm,
+                        delta = "LIVE",
+                        colorStart = pal.first,
+                        colorEnd = pal.second
+                    )
+                }
+            RankCategory.FAMILY -> state.liveUsers
+                .groupBy { it.familyName.ifEmpty { "VOID REIGN" } }
+                .entries
+                .map { (famName, members) ->
+                    Triple(famName, "${members.size} Live Members", members.sumOf { it.charm + it.winPoints })
+                }
+                .sortedByDescending { it.third }
+                .mapIndexed { idx, (famName, sub, pts) ->
+                    val pal = palettes[idx % palettes.size]
+                    LeaderboardEntry(
+                        rank = idx + 1,
+                        name = famName,
+                        subtitle = sub,
+                        vipLevel = 9,
+                        points = pts,
+                        delta = "LIVE",
+                        colorStart = pal.first,
+                        colorEnd = pal.second
+                    )
+                }
+        }
+        val fallback = MockData.leaderboardFor(state.selectedRankCategory, state.selectedRankTime)
+        if (liveEntries.size >= 3) {
+            liveEntries
+        } else {
+            val liveNames = liveEntries.map { it.name.lowercase() }.toSet()
+            val merged = liveEntries + fallback.filterNot { it.name.lowercase() in liveNames }
+            merged.mapIndexed { idx, e -> e.copy(rank = idx + 1) }
+        }
+    }
+    val myRankNumber = remember(entries, state.user.name) {
+        entries.indexOfFirst { it.name == state.user.name || it.subtitle.startsWith("You") }
+            .takeIf { it >= 0 }?.plus(1)
     }
     val top3 = entries.take(3)
     val rest = entries.drop(3)
@@ -200,7 +303,7 @@ fun RankingScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "#7",
+                text = myRankNumber?.let { "#$it" } ?: "#—",
                 color = BrightGold,
                 fontFamily = DisplayFontFamily,
                 fontWeight = FontWeight.Black,

@@ -337,7 +337,11 @@ object MockData {
         GiftItem("pk_globe", "Snow Globe", 0L, 62_000L, "🔮", "BAG", GiftTab.PACKAGE, Color(0xFF818CF8), Color(0xFFC084FC), isLuxury = true, ownedCount = 1)
     )
 
-    val emoteStickers = listOf("🔥", "💜", "😂", "👑", "🎉", "🫶", "🚀", "💎", "😎", "🎵", "⚡", "🥳")
+    val emoteStickers = listOf(
+        "🐱", "😸", "😻", "😹", "🙀", "🐾",
+        "🔥", "💜", "😂", "👑", "🎉", "🫶",
+        "🚀", "💎", "😎", "🎵", "⚡", "🥳"
+    )
 
     fun leaderboardFor(category: RankCategory, time: RankTimeFilter): List<LeaderboardEntry> {
         val multiplier = when (time) {

@@ -20,6 +20,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.MockData
+import com.example.model.ArcadeGame
 import com.example.model.DiscoverSection
 import com.example.model.DonationMode
 import com.example.model.FamilyTab
@@ -45,6 +46,7 @@ fun DiscoverScreen(
     onDismissGacha: () -> Unit,
     onUpdateMotto: (String) -> Unit,
     onOpenRoom: (String) -> Unit,
+    onOpenArcadeGame: (ArcadeGame) -> Unit,
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -123,6 +125,7 @@ fun DiscoverScreen(
             )
             DiscoverSection.EVENTS -> EventsFeedList(
                 onOpenRoom = onOpenRoom,
+                onOpenArcadeGame = onOpenArcadeGame,
                 modifier = Modifier.weight(1f)
             )
         }
@@ -132,6 +135,7 @@ fun DiscoverScreen(
 @Composable
 private fun EventsFeedList(
     onOpenRoom: (String) -> Unit,
+    onOpenArcadeGame: (ArcadeGame) -> Unit,
     modifier: Modifier = Modifier
 ) {
     LazyColumn(
@@ -156,7 +160,7 @@ private fun EventsFeedList(
             GlassCard(
                 modifier = Modifier.fillMaxWidth(),
                 borderColor = GlassBorderSubtle,
-                onClick = { onOpenRoom(game.roomId) }
+                onClick = { onOpenArcadeGame(game) }
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(14.dp),

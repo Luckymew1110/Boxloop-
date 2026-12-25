@@ -168,11 +168,14 @@ private fun ToolTile(
 fun RoomSettingsDialog(
     room: VoiceRoom,
     onDismiss: () -> Unit,
-    onSave: (String, String) -> Unit,
+    onSave: (String, String, String?) -> Unit,
     onUploadBg: () -> Unit
 ) {
     var title by remember { mutableStateOf(room.title) }
     var notice by remember { mutableStateOf(room.announcement) }
+    var bgUrl by remember {
+        mutableStateOf(room.customBgUri?.takeIf { it.startsWith("http", ignoreCase = true) } ?: "")
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = GlassSurfaceElevated,
@@ -197,6 +200,17 @@ fun RoomSettingsDialog(
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
+                OutlinedTextField(
+                    value = bgUrl,
+                    onValueChange = { bgUrl = it },
+                    label = { Text("Background Image URL (optional)") },
+                    placeholder = { Text("https://...") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings_bg_url_input")
+                )
                 OutlinedButton(
                     onClick = { onUploadBg(); onDismiss() },
                     modifier = Modifier.fillMaxWidth().testTag("settings_upload_bg_button"),
@@ -210,7 +224,11 @@ fun RoomSettingsDialog(
         },
         confirmButton = {
             Button(
-                onClick = { onSave(title, notice); onDismiss() },
+                onClick = {
+                    val cleanedUrl = bgUrl.trim().takeIf { it.startsWith("http", ignoreCase = true) }
+                    onSave(title, notice, cleanedUrl)
+                    onDismiss()
+                },
                 colors = ButtonDefaults.buttonColors(containerColor = ElectricPurple)
             ) {
                 Text("Save")

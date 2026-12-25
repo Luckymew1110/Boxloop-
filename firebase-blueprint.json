@@ -1,0 +1,134 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Public Boxloop social profile and leaderboard stats stored without PII (no email/phone/address).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID matching the document ID." },
+        "name": { "type": "string", "description": "Display name (1-40 chars)." },
+        "handle": { "type": "string", "description": "Public @handle (1-32 chars)." },
+        "bio": { "type": "string", "description": "Short user bio (0-240 chars)." },
+        "avatarUrl": { "type": "string", "description": "Optional profile avatar URL (0-500 chars)." },
+        "coverUrl": { "type": "string", "description": "Optional cover banner URL (0-500 chars)." },
+        "coins": { "type": "integer", "description": "Virtual coin balance (default 10000 for new accounts)." },
+        "charm": { "type": "integer", "description": "Total charm score for live rankings." },
+        "winPoints": { "type": "integer", "description": "Total PK/game win points." },
+        "level": { "type": "integer", "description": "Charm/account level (1-200)." },
+        "vipLevel": { "type": "integer", "description": "VIP tier level (1-15)." },
+        "familyName": { "type": "string", "description": "Clan/family display name." },
+        "cpPartnerName": { "type": "string", "description": "Optional CP partner display name." },
+        "receivedGiftCount": { "type": "integer", "description": "Lifetime count of gifts received." },
+        "online": { "type": "boolean", "description": "Whether the user is currently online." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "name", "handle", "coins", "charm", "level", "online", "createdAt", "updatedAt"]
+    },
+    "VoiceRoom": {
+      "title": "VoiceRoom",
+      "description": "Live multi-user voice room with 10-seat stage map, custom background URL, and PK score.",
+      "type": "object",
+      "properties": {
+        "roomId": { "type": "string", "description": "Room ID matching the document ID." },
+        "title": { "type": "string", "description": "Room title (1-60 chars)." },
+        "hostId": { "type": "string", "description": "Host Firebase Auth UID." },
+        "hostName": { "type": "string", "description": "Host display name." },
+        "hostVip": { "type": "integer", "description": "Host VIP tier." },
+        "backgroundUrl": { "type": "string", "description": "Optional custom room background URL." },
+        "roomLevel": { "type": "integer", "description": "Room level (1-100)." },
+        "category": { "type": "string", "description": "Room category tab." },
+        "gameType": { "type": "string", "description": "Primary game pill tag." },
+        "announcement": { "type": "string", "description": "Welcome announcement text." },
+        "themeStyle": { "type": "string", "description": "RoomThemeStyle enum name." },
+        "onlineCount": { "type": "integer", "description": "Active listener count." },
+        "pkScoreLeft": { "type": "integer", "description": "Left PK battle score." },
+        "pkScoreRight": { "type": "integer", "description": "Right PK battle score." },
+        "pkActive": { "type": "boolean", "description": "Whether PK battle bar is active." },
+        "tags": { "type": "array", "description": "Bounded room tags (max 6)." },
+        "seats": { "type": "object", "description": "Map of seat index strings '0'..'9' to seat occupant maps." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["roomId", "title", "hostId", "hostName", "roomLevel", "seats", "createdAt", "updatedAt"]
+    },
+    "RoomMessage": {
+      "title": "RoomMessage",
+      "description": "Append-only live voice room chat messages, emotes, dice rolls, and gift alerts.",
+      "type": "object",
+      "properties": {
+        "senderId": { "type": "string", "description": "Sender Firebase Auth UID." },
+        "senderName": { "type": "string", "description": "Sender display name." },
+        "vipLevel": { "type": "integer", "description": "Sender VIP level." },
+        "text": { "type": "string", "description": "Message text (1-400 chars)." },
+        "kind": { "type": "string", "description": "MessageKind enum name." },
+        "emojiLarge": { "type": "string", "description": "Optional large emote symbol." },
+        "giftValue": { "type": "integer", "description": "Optional gift coin/charm value." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["senderId", "senderName", "text", "kind", "createdAt"]
+    },
+    "GiftEvent": {
+      "title": "GiftEvent",
+      "description": "Real-time gift broadcast event triggering full-screen animations for everyone in the room.",
+      "type": "object",
+      "properties": {
+        "senderId": { "type": "string", "description": "Sender UID." },
+        "senderName": { "type": "string", "description": "Sender display name." },
+        "recipientId": { "type": "string", "description": "Recipient UID." },
+        "recipientName": { "type": "string", "description": "Recipient display name." },
+        "giftId": { "type": "string", "description": "Gift catalog ID." },
+        "giftName": { "type": "string", "description": "Gift display name." },
+        "giftEmoji": { "type": "string", "description": "Gift emoji/icon token." },
+        "price": { "type": "integer", "description": "Unit coin cost." },
+        "charmBoost": { "type": "integer", "description": "Unit charm boost." },
+        "quantity": { "type": "integer", "description": "Quantity sent (1-9999)." },
+        "selfGift": { "type": "boolean", "description": "True when sender gifted themselves." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["senderId", "senderName", "recipientId", "recipientName", "giftId", "giftName", "giftEmoji", "quantity", "selfGift", "createdAt"]
+    },
+    "GameRoomState": {
+      "title": "GameRoomState",
+      "description": "Real-time multiplayer game turn and player state for arcade games (Ludo, Carrom, Space Mafia, Chess, Taal Rush).",
+      "type": "object",
+      "properties": {
+        "gameId": { "type": "string", "description": "Game session ID matching doc ID." },
+        "gameType": { "type": "string", "description": "LUDO, CARROM, SPACE_MAFIA, CHESS, or TAAL_RUSH." },
+        "status": { "type": "string", "description": "WAITING, PLAYING, or FINISHED." },
+        "turnUid": { "type": "string", "description": "UID of player whose turn it is." },
+        "turnNumber": { "type": "integer", "description": "Incrementing turn counter." },
+        "lastDiceRoll": { "type": "integer", "description": "Most recent dice roll (0-6)." },
+        "playerUids": { "type": "array", "description": "Bounded list of joined player UIDs (max 8)." },
+        "playerNames": { "type": "object", "description": "Map of UID to display name." },
+        "scores": { "type": "object", "description": "Map of UID to integer game score." },
+        "lastAction": { "type": "string", "description": "Human-readable description of last move." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["gameId", "gameType", "status", "turnNumber", "playerUids", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Public Boxloop user profile documents (no PII) powering auth profiles and live rankings."
+    },
+    "/rooms/{roomId}": {
+      "schema": { "$ref": "#/entities/VoiceRoom" },
+      "description": "Active voice rooms with live 10-seat state map and custom background URLs."
+    },
+    "/rooms/{roomId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/RoomMessage" },
+      "description": "Real-time chat, emotes, dice rolls, and gift alerts for a voice room."
+    },
+    "/rooms/{roomId}/giftEvents/{eventId}": {
+      "schema": { "$ref": "#/entities/GiftEvent" },
+      "description": "Real-time gift animation event stream for all participants in a room."
+    },
+    "/games/{gameId}": {
+      "schema": { "$ref": "#/entities/GameRoomState" },
+      "description": "Real-time turn and player state sync for multiplayer arcade games."
+    }
+  }
+}

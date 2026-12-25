@@ -48,6 +48,8 @@ fun HomeScreen(
     onOpenItems: () -> Unit,
     onOpenProfile: () -> Unit,
     onOpenGiftDrawer: () -> Unit,
+    onOpenArcadeGame: (ArcadeGame) -> Unit,
+    onDismissCloudError: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val hours = state.eventSecondsRemaining / 3600
@@ -134,6 +136,34 @@ fun HomeScreen(
                 item = state.currentTicker,
                 onJoin = { onOpenRoom(state.currentTicker.roomId) }
             )
+        }
+
+        // Subtle Cloud Sync Error Banner (only visible when needed)
+        state.cloudError?.let { err ->
+            item {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(DangerRed.copy(alpha = 0.14f))
+                        .border(1.dp, DangerRed.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                        .clickable(onClick = onDismissCloudError)
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(Icons.Filled.CloudOff, null, tint = Color(0xFFFCA5A5), modifier = Modifier.size(16.dp))
+                    Text(
+                        text = err,
+                        color = Color(0xFFFCA5A5),
+                        fontSize = 11.5.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Icon(Icons.Filled.Close, "Dismiss", tint = Color(0xFFFCA5A5), modifier = Modifier.size(14.dp))
+                }
+            }
         }
 
         // Featured Live Event Banner with Countdown Timer & Mascot
@@ -349,7 +379,7 @@ fun HomeScreen(
             Spacer(Modifier.height(10.dp))
             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(MockData.arcadeGames, key = { it.id }) { game ->
-                    ArcadeGameChip(game = game, onClick = { onOpenRoom(game.roomId) })
+                    ArcadeGameChip(game = game, onClick = { onOpenArcadeGame(game) })
                 }
             }
         }

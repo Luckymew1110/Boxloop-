@@ -41,10 +41,11 @@ fun ProfileScreen(
     state: BoxloopUiState,
     onUploadAvatar: () -> Unit,
     onUploadCover: () -> Unit,
-    onSaveProfile: (String, String) -> Unit,
+    onSaveProfile: (String, String, String?) -> Unit,
     onOpenFamily: () -> Unit,
     onOpenGiftDrawer: () -> Unit,
     onToggleEquip: (String) -> Unit,
+    onSignOut: () -> Unit,
     onToast: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -338,9 +339,13 @@ fun ProfileScreen(
         ProfileSettingsDialog(
             user = user,
             onDismiss = { showSettings = false },
-            onSave = { name, bio ->
-                onSaveProfile(name, bio)
+            onSave = { name, bio, avatarUrl ->
+                onSaveProfile(name, bio, avatarUrl)
                 showSettings = false
+            },
+            onSignOut = {
+                showSettings = false
+                onSignOut()
             }
         )
     }
@@ -457,10 +462,14 @@ private fun ProfileQuickMenuItem(
 private fun ProfileSettingsDialog(
     user: com.example.model.UserProfile,
     onDismiss: () -> Unit,
-    onSave: (String, String) -> Unit
+    onSave: (String, String, String?) -> Unit,
+    onSignOut: () -> Unit
 ) {
     var name by remember { mutableStateOf(user.name) }
     var bio by remember { mutableStateOf(user.bio) }
+    var avatarUrl by remember {
+        mutableStateOf(user.customAvatarUri?.takeIf { it.startsWith("http", ignoreCase = true) } ?: "")
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = GlassSurfaceElevated,
@@ -500,11 +509,36 @@ private fun ProfileSettingsDialog(
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
+                OutlinedTextField(
+                    value = avatarUrl,
+                    onValueChange = { avatarUrl = it },
+                    label = { Text("Avatar Image URL (optional)") },
+                    placeholder = { Text("https://...") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("profile_avatar_url_input")
+                )
+                OutlinedButton(
+                    onClick = onSignOut,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("profile_sign_out_button")
+                ) {
+                    Icon(Icons.Filled.Logout, null, tint = DangerRed, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Sign Out", color = DangerRed, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                }
             }
         },
         confirmButton = {
             Button(
-                onClick = { onSave(name, bio) },
+                onClick = {
+                    val cleanedUrl = avatarUrl.trim().takeIf { it.startsWith("http", ignoreCase = true) }
+                    onSave(name, bio, cleanedUrl)
+                },
                 colors = ButtonDefaults.buttonColors(containerColor = ElectricPurple)
             ) {
                 Text("Save")

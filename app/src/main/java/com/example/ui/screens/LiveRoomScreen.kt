@@ -68,7 +68,7 @@ fun LiveRoomScreen(
     onRollDice: () -> Unit,
     onToggleMusic: () -> Unit,
     onSelectTrack: (com.example.model.MusicTrack?) -> Unit,
-    onSaveSettings: (String, String) -> Unit,
+    onSaveSettings: (String, String, String?) -> Unit,
     onUploadBg: () -> Unit,
     onToast: (String) -> Unit,
     modifier: Modifier = Modifier
