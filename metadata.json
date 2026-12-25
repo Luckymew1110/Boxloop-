@@ -1,0 +1,6 @@
+{
+  "name": "Boxloop",
+  "description": "Social voice-room, luxury gifting, clan warfare, and multiplayer arcade community app in pitch black and electric purple.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
