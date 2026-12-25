@@ -60,11 +60,21 @@ jobs:
         with:
           gradle-version: "9.3.1"
 
+      - name: Check Firebase configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -f "app/google-services.json" && -s "app/google-services.json" ]]; then
+            echo "Verified app/google-services.json is present."
+          else
+            echo "::warning::app/google-services.json is missing or empty. The build will continue with MissingGoogleServicesStrategy.WARN, but Google Sign-In and Firebase sync will be unavailable in the built APK until app/google-services.json is added."
+          fi
+
       - name: Create temporary debug keystore
         shell: bash
         run: |
           set -euo pipefail
-          KEYSTORE_PATH="./debug.keystore"
+          KEYSTORE_PATH="${PWD}/debug.keystore"
           if [[ -f "$KEYSTORE_PATH" ]]; then
             echo "Temporary debug keystore already exists at $KEYSTORE_PATH; skipping generation."
           else
@@ -73,7 +83,7 @@ jobs:
               echo "::error::keytool not found at expected Java 17 path: $KEYTOOL_BIN"
               exit 1
             fi
-            "$KEYTOOL_BIN" -genkeypair -v \
+            "$KEYTOOL_BIN" -genkeypair \
               -keystore "$KEYSTORE_PATH" \
               -storepass android \
               -alias androiddebugkey \
@@ -81,18 +91,25 @@ jobs:
               -dname "CN=Android Debug,O=Android,C=US" \
               -keyalg RSA \
               -keysize 2048 \
-              -validity 10000 >/dev/null
+              -validity 10000
           fi
 
           if [[ ! -f "$KEYSTORE_PATH" || ! -s "$KEYSTORE_PATH" ]]; then
             echo "::error::Failed to verify temporary debug keystore at $KEYSTORE_PATH."
             exit 1
           fi
-          echo "Temporary debug keystore verified."
+          echo "Temporary debug keystore verified at $KEYSTORE_PATH ($(stat -c%s "$KEYSTORE_PATH") bytes)."
 
       - name: Build debug APK
         shell: bash
-        run: gradle :app:assembleDebug --stacktrace --no-daemon
+        run: |
+          set -euo pipefail
+          LOG_FILE="${RUNNER_TEMP}/gradle-assemble-debug.log"
+          if ! gradle :app:assembleDebug --info --console=plain --no-daemon 2>&1 | tee "$LOG_FILE"; then
+            echo "::error::Gradle :app:assembleDebug failed. Summary of error lines:"
+            grep -nE "^FAILURE:|^e: |^> Task .* FAILED|Could not resolve|Could not find|License for package|Failed to install" "$LOG_FILE" | tail -n 40 || true
+            exit 1
+          fi
 
       - name: Verify debug APK
         shell: bash
