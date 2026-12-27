@@ -69,7 +69,13 @@ jobs:
           else
             echo "::warning::app/google-services.json is missing or empty. The build will continue with MissingGoogleServicesStrategy.WARN, but Google Sign-In and Firebase sync will be unavailable in the built APK until app/google-services.json is added."
           fi
+      - name: Cache fixed debug keystore
+        uses: actions/cache@v4
+        with:
+          path: debug.keystore
+          key: boxloop-fixed-debug-keystore-v1
 
+      
       - name: Create temporary debug keystore
         shell: bash
         run: |
