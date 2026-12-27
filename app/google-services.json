@@ -14,11 +14,11 @@
       },
       "oauth_client": [
         {
-          "client_id": "973903800913-7oou8e5uf3tnmc21dr6r77blfa9onjgl.apps.googleusercontent.com",
+          "client_id": "973903800913-486ap1ofjmf1b1j988uo9fnucorf5qa6.apps.googleusercontent.com",
           "client_type": 1,
           "android_info": {
             "package_name": "com.aistudio.boxloop.vkmxqt",
-            "certificate_hash": "8766ed0208a33fa1eb8986d089b49dafe0a1e659"
+            "certificate_hash": "86e9f9078ff4dcbc4109dbedf72cdc6d17b1ae33"
           }
         },
         {
