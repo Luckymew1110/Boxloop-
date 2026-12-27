@@ -146,7 +146,12 @@ fun onGoogleSignInClicked(
         onAuthError("Firebase is unavailable in this build. Tap Continue as Guest to enter immediately.")
         return
     }
-    val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
+    val signInOption = GetGoogleIdOption.Builder()
+    .setFilterByAuthorizedAccounts(false)
+    .setServerClientId(clientId)
+    .setAutoSelectEnabled(false)
+    .build()
+    
     val request = GetCredentialRequest.Builder()
         .addCredentialOption(signInOption)
         .build()
