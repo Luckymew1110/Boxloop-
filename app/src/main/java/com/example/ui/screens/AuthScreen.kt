@@ -170,7 +170,7 @@ fun onGoogleSignInClicked(
             onAuthError("${e.javaClass.simpleName}: ${e.localizedMessage ?: e.message ?: "Unknown error"}")
         }
         
-            )
+            
         }
     }
 }
