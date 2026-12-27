@@ -173,7 +173,7 @@ fun onGoogleSignInClicked(
             
         }
     }
-}
+
 
 fun boxloopSignOut(
     credentialManager: CredentialManager,
