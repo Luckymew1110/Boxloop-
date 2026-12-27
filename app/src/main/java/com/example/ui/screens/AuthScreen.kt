@@ -162,14 +162,14 @@ fun onGoogleSignInClicked(
             }
         } catch (e: GetCredentialCancellationException) {
             Log.w("Auth", "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
-            onAuthCancelled()
+            onAuthError("Cancelled: ${e.message ?: e.javaClass.simpleName}")
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.e("Auth", "Google Sign-In failed", e)
-            onAuthError(
-                e.localizedMessage?.takeIf { it.isNotBlank() }
-                    ?: "Google Sign-In failed (check SHA-1 or use Continue as Guest)."
+            onAuthError("${e.javaClass.simpleName}: ${e.localizedMessage ?: e.message ?: "Unknown error"}")
+        }
+        
             )
         }
     }
