@@ -33,15 +33,12 @@ fun handleFirestoreError(exception: Throwable, operationType: OperationType, pat
     val providerInfoList = currentUser?.providerData?.map { provider ->
         JSONObject().apply {
             put("providerId", provider.providerId)
-            put("email", provider.email)
+            put("hasDisplayName", !provider.displayName.isNullOrBlank())
         }
     } ?: emptyList()
 
     val authInfoJson = JSONObject().apply {
         put("userId", currentUser?.uid)
-        put("email", currentUser?.email)
-        put("emailVerified", currentUser?.isEmailVerified)
-        put("tenantId", currentUser?.tenantId)
         put("providerInfo", JSONArray(providerInfoList))
     }
 
@@ -60,24 +57,33 @@ fun handleFirestoreError(exception: Throwable, operationType: OperationType, pat
 @Keep
 @IgnoreExtraProperties
 data class FsUserProfile(
+    val uid: String = "",
     val userId: String = "",
+    val displayName: String = "",
     val name: String = "",
     val handle: String = "",
     val bio: String = "",
+    val photoUrl: String? = null,
     val avatarUrl: String? = null,
     val coverUrl: String? = null,
+    val authProvider: String = "google",
     val coins: Long = 10_000L,
     val charm: Long = 0L,
     val winPoints: Long = 0L,
-    val level: Long = 1L,
-    val vipLevel: Long = 1L,
-    val familyName: String = "VOID REIGN",
+    val level: Long = 0L,
+    val vipLevel: Long = 0L,
+    val familyName: String = "",
     val cpPartnerName: String? = null,
     val receivedGiftCount: Long = 0L,
     val online: Boolean = true,
     @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null
-)
+    @ServerTimestamp val updatedAt: Timestamp? = null,
+    @ServerTimestamp val lastSeen: Timestamp? = null
+) {
+    fun effectiveUid(): String = uid.ifBlank { userId }
+    fun effectiveName(): String = displayName.ifBlank { name }.ifBlank { "Boxloop User" }
+    fun effectivePhotoUrl(): String? = photoUrl?.takeIf { it.isNotBlank() } ?: avatarUrl?.takeIf { it.isNotBlank() }
+}
 
 @Keep
 @IgnoreExtraProperties
@@ -86,14 +92,15 @@ data class FsVoiceRoom(
     val title: String = "",
     val hostId: String = "",
     val hostName: String = "",
-    val hostVip: Long = 1L,
+    val hostVip: Long = 0L,
     val backgroundUrl: String? = null,
-    val roomLevel: Long = 1L,
+    val roomLevel: Long = 0L,
+    val roomXp: Long = 0L,
     val category: String = "Online",
     val gameType: String = "Parties",
     val announcement: String = "",
     val themeStyle: String = "NEBULA_STAGE",
-    val onlineCount: Long = 1L,
+    val onlineCount: Long = 0L,
     val pkScoreLeft: Long = 0L,
     val pkScoreRight: Long = 0L,
     val pkActive: Boolean = false,
@@ -109,7 +116,7 @@ data class FsRoomMessage(
     @DocumentId val docId: String = "",
     val senderId: String = "",
     val senderName: String = "",
-    val vipLevel: Long = 1L,
+    val vipLevel: Long = 0L,
     val text: String = "",
     val kind: String = "CHAT",
     val emojiLarge: String? = null,

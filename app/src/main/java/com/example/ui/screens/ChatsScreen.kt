@@ -139,12 +139,39 @@ fun ChatsScreen(
                 }
             }
 
-            items(filteredChats, key = { it.id }) { thread ->
-                ChatInboxRow(
-                    thread = thread,
-                    onClick = { onOpenChat(thread.id) },
-                    onJoinRoom = { thread.liveRoomId?.let(onOpenRoom) }
-                )
+            if (filteredChats.isEmpty()) {
+                item {
+                    GlassCard(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 18.dp),
+                        borderColor = GlassBorderSubtle
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(28.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(Icons.Filled.ChatBubbleOutline, null, tint = SoftLavender, modifier = Modifier.size(34.dp))
+                            Text(
+                                if (state.chats.isEmpty()) "No conversations yet" else "No matching chats",
+                                color = TextPrimary,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                if (state.chats.isEmpty()) "Tap the + icon above to start chatting." else "Try another search term.",
+                                color = TextSecondary,
+                                fontSize = 12.sp
+                            )
+                        }
+                    }
+                }
+            } else {
+                items(filteredChats, key = { it.id }) { thread ->
+                    ChatInboxRow(
+                        thread = thread,
+                        onClick = { onOpenChat(thread.id) },
+                        onJoinRoom = { thread.liveRoomId?.let(onOpenRoom) }
+                    )
+                }
             }
         }
     }
@@ -168,9 +195,13 @@ fun ChatsScreen(
             confirmButton = {
                 Button(
                     onClick = {
-                        onAddFriend(friendName.ifBlank { "Kairo" })
-                        showAddFriend = false
+                        val trimmed = friendName.trim()
+                        if (trimmed.isNotEmpty()) {
+                            onAddFriend(trimmed)
+                            showAddFriend = false
+                        }
                     },
+                    enabled = friendName.isNotBlank(),
                     colors = ButtonDefaults.buttonColors(containerColor = ElectricPurple)
                 ) {
                     Text("Start Chat")
@@ -368,7 +399,21 @@ private fun ChatThreadScreen(
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            items(thread.messages, key = { it.id }) { m ->
+            if (thread.messages.isEmpty()) {
+                item {
+                    Box(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            "No messages yet — say hi!",
+                            color = TextMuted,
+                            fontSize = 12.5.sp
+                        )
+                    }
+                }
+            } else {
+                items(thread.messages, key = { it.id }) { m ->
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = if (m.isMe) Alignment.End else Alignment.Start
@@ -405,6 +450,7 @@ private fun ChatThreadScreen(
                         }
                     }
                     Text(m.timestamp, color = TextMuted, fontSize = 9.sp, modifier = Modifier.padding(top = 2.dp, start = 4.dp, end = 4.dp))
+                }
                 }
             }
         }

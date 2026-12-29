@@ -19,7 +19,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.data.MockData
+import com.example.data.BoxloopCatalog
 import com.example.model.ArcadeGame
 import com.example.model.DiscoverSection
 import com.example.model.DonationMode
@@ -46,6 +46,7 @@ fun DiscoverScreen(
     onDismissGacha: () -> Unit,
     onUpdateMotto: (String) -> Unit,
     onOpenRoom: (String) -> Unit,
+    onOpenRoomsLobby: () -> Unit,
     onOpenArcadeGame: (ArcadeGame) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -124,7 +125,7 @@ fun DiscoverScreen(
                 modifier = Modifier.weight(1f)
             )
             DiscoverSection.EVENTS -> EventsFeedList(
-                onOpenRoom = onOpenRoom,
+                onOpenRoomsLobby = onOpenRoomsLobby,
                 onOpenArcadeGame = onOpenArcadeGame,
                 modifier = Modifier.weight(1f)
             )
@@ -134,7 +135,7 @@ fun DiscoverScreen(
 
 @Composable
 private fun EventsFeedList(
-    onOpenRoom: (String) -> Unit,
+    onOpenRoomsLobby: () -> Unit,
     onOpenArcadeGame: (ArcadeGame) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -147,16 +148,16 @@ private fun EventsFeedList(
             GlassCard(
                 modifier = Modifier.fillMaxWidth(),
                 borderColor = GoldBorder,
-                onClick = { onOpenRoom("BDY21") }
+                onClick = onOpenRoomsLobby
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("LIVE EVENT", color = CpRose, fontSize = 10.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
-                    Text("Galaxy Castle Gift Rain", color = Color.White, fontFamily = DisplayFontFamily, fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                    Text("Send Galaxy Castle or Frost Potion tonight to double room PK points and earn exclusive neon entry vehicles.", color = TextSecondary, fontSize = 12.sp)
+                    Text("LIVE EVENTS", color = CpRose, fontSize = 10.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
+                    Text("No live events yet", color = Color.White, fontFamily = DisplayFontFamily, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                    Text("Create a voice room to host an event or play Arcade games below.", color = TextSecondary, fontSize = 12.sp)
                 }
             }
         }
-        items(MockData.arcadeGames, key = { it.id }) { game ->
+        items(BoxloopCatalog.arcadeGames, key = { it.id }) { game ->
             GlassCard(
                 modifier = Modifier.fillMaxWidth(),
                 borderColor = GlassBorderSubtle,

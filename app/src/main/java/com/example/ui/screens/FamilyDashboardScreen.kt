@@ -51,7 +51,7 @@ fun FamilyDashboardScreen(
 ) {
     val fam = state.family
     var mottoDraft by remember(fam.motto) { mutableStateOf(fam.motto) }
-    val activenessRatio = (fam.activeness.toFloat() / fam.activenessTarget.toFloat()).coerceIn(0f, 1f)
+    val activenessRatio = (fam.activeness.toFloat() / fam.activenessTarget.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
 
     LazyColumn(
         modifier = modifier
@@ -114,7 +114,12 @@ fun FamilyDashboardScreen(
                                         .background(GoldShimmerBrush)
                                         .padding(horizontal = 6.dp, vertical = 2.dp)
                                 ) {
-                                    Text("RANK #${fam.weeklyRank}", color = PitchBlack, fontSize = 9.sp, fontWeight = FontWeight.Black)
+                                    Text(
+                                        if (fam.weeklyRank > 0) "RANK #${fam.weeklyRank}" else "UNRANKED",
+                                        color = PitchBlack,
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.Black
+                                    )
                                 }
                             }
                             Text(
@@ -298,6 +303,20 @@ fun FamilyDashboardScreen(
             }
 
             FamilyTab.TASKS -> {
+                if (fam.tasks.isEmpty()) {
+                    item {
+                        GlassCard(modifier = Modifier.fillMaxWidth(), borderColor = GlassBorderSubtle) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(24.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text("No active tasks yet", color = TextPrimary, fontWeight = FontWeight.SemiBold)
+                                Text("Check back once clan quests go live.", color = TextSecondary, fontSize = 11.5.sp)
+                            }
+                        }
+                    }
+                } else {
                 items(fam.tasks, key = { it.id }) { task ->
                     val ready = task.progress >= task.target && !task.isClaimed
                     GlassCard(
@@ -342,6 +361,7 @@ fun FamilyDashboardScreen(
                         }
                     }
                 }
+                }
             }
 
             FamilyTab.MEMBERS -> {
@@ -374,6 +394,21 @@ fun FamilyDashboardScreen(
                 } else {
                     fam.members.sortedByDescending { it.weeklyActivity }
                 }
+                if (sorted.isEmpty()) {
+                    item {
+                        GlassCard(modifier = Modifier.fillMaxWidth(), borderColor = GlassBorderSubtle) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(24.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(Icons.Filled.Groups, null, tint = SoftLavender, modifier = Modifier.size(30.dp))
+                                Text("No members yet", color = TextPrimary, fontWeight = FontWeight.SemiBold)
+                                Text("Be the first to join and build your clan.", color = TextSecondary, fontSize = 11.5.sp)
+                            }
+                        }
+                    }
+                } else {
                 items(sorted, key = { it.id }) { m ->
                     val roleColor = when (m.role) {
                         "Leader" -> RoyalGold
@@ -429,9 +464,25 @@ fun FamilyDashboardScreen(
                         }
                     }
                 }
+                }
             }
 
             FamilyTab.NEWS -> {
+                if (fam.news.isEmpty()) {
+                    item {
+                        GlassCard(modifier = Modifier.fillMaxWidth(), borderColor = GlassBorderSubtle) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(24.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(Icons.Filled.Newspaper, null, tint = SoftLavender, modifier = Modifier.size(30.dp))
+                                Text("No clan news yet", color = TextPrimary, fontWeight = FontWeight.SemiBold)
+                                Text("Activity and announcements will appear here.", color = TextSecondary, fontSize = 11.5.sp)
+                            }
+                        }
+                    }
+                } else {
                 items(fam.news, key = { it.id }) { item ->
                     GlassCard(borderColor = GlassBorderSubtle) {
                         Row(
@@ -453,6 +504,7 @@ fun FamilyDashboardScreen(
                             }
                         }
                     }
+                }
                 }
             }
 
@@ -488,7 +540,7 @@ fun FamilyDashboardScreen(
             onDismissRequest = onDismissGacha,
             containerColor = GlassSurfaceElevated,
             title = { Text("🎉 Gacha Reward!", color = BrightGold, fontFamily = DisplayFontFamily, fontWeight = FontWeight.Bold) },
-            text = { Text("You won $reward from the VOID REIGN Vault!", color = TextPrimary, fontSize = 14.sp) },
+            text = { Text("You won $reward from the Boxloop Vault!", color = TextPrimary, fontSize = 14.sp) },
             confirmButton = {
                 Button(onClick = onSpinGacha, colors = ButtonDefaults.buttonColors(containerColor = ElectricPurple)) {
                     Text("Spin Again")

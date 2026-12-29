@@ -206,7 +206,7 @@ fun MultiplayerGameDialog(
                     }
 
                     gameKey.contains("mafia") -> {
-                        val suspects = listOf("Nova", "Pulse", "Vex", "Echo")
+                        val suspects = listOf("Red", "Blue", "Cyan", "Gold")
                         Text("Find the impostor for +1,200 Coins:", color = TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             suspects.chunked(2).forEachIndexed { rowIdx, pair ->

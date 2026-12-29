@@ -23,7 +23,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.data.MockData
+import com.example.data.BoxloopCatalog
 import com.example.model.MusicTrack
 import com.example.model.VoiceRoom
 import com.example.model.VoiceSeat
@@ -255,7 +255,7 @@ fun MusicPickerDialog(
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                MockData.musicTracks.forEach { track ->
+                BoxloopCatalog.musicTracks.forEach { track ->
                     val selected = currentTrack?.id == track.id
                     Row(
                         modifier = Modifier
@@ -313,7 +313,7 @@ fun EmotePickerDialog(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                items(MockData.emoteStickers) { emoji ->
+                items(BoxloopCatalog.emoteStickers) { emoji ->
                     Box(
                         modifier = Modifier
                             .size(52.dp)

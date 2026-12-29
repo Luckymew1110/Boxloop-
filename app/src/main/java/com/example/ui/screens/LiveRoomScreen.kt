@@ -149,13 +149,15 @@ fun LiveRoomScreen(
                         horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         Text("ID:${room.id}", color = SoftLavender, fontSize = 10.sp)
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(GoldShimmerBrush)
-                                .padding(horizontal = 5.dp, vertical = 1.dp)
-                        ) {
-                            Text("Owner", color = PitchBlack, fontSize = 8.sp, fontWeight = FontWeight.Black)
+                        if (room.isOwnedByMe) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(GoldShimmerBrush)
+                                    .padding(horizontal = 5.dp, vertical = 1.dp)
+                            ) {
+                                Text("Owner", color = PitchBlack, fontSize = 8.sp, fontWeight = FontWeight.Black)
+                            }
                         }
                     }
                 }
@@ -187,11 +189,13 @@ fun LiveRoomScreen(
 
             // 2. Top Global Gift Announcement Strip + Animated VIP Entry Banner
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                GlobalGiftTicker(
-                    item = state.currentTicker,
-                    onJoin = { onOpenGiftDrawer("You") },
-                    modifier = Modifier.height(32.dp)
-                )
+                state.currentTicker?.let { ticker ->
+                    GlobalGiftTicker(
+                        item = ticker,
+                        onJoin = { onOpenGiftDrawer("You") },
+                        modifier = Modifier.height(32.dp)
+                    )
+                }
                 AnimatedVisibility(
                     visible = state.vipEntryBanner != null,
                     enter = fadeIn() + slideInHorizontally { -it },
@@ -368,8 +372,25 @@ fun LiveRoomScreen(
                     .padding(vertical = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
-                items(messages, key = { it.id }) { msg ->
-                    RoomChatBubble(msg = msg)
+                if (messages.isEmpty()) {
+                    item {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color(0x66000000))
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                "No messages yet — say hi!",
+                                color = SoftLavender.copy(alpha = 0.85f),
+                                fontSize = 11.sp
+                            )
+                        }
+                    }
+                } else {
+                    items(messages, key = { it.id }) { msg ->
+                        RoomChatBubble(msg = msg)
+                    }
                 }
             }
 

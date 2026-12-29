@@ -30,7 +30,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
-import com.example.data.MockData
+import com.example.data.BoxloopCatalog
 import com.example.model.ArcadeGame
 import com.example.model.CommunityUser
 import com.example.model.VoiceRoom
@@ -42,6 +42,7 @@ import com.example.viewmodel.BoxloopUiState
 fun HomeScreen(
     state: BoxloopUiState,
     onOpenRoom: (String) -> Unit,
+    onOpenRoomsLobby: () -> Unit,
     onOpenRanking: () -> Unit,
     onOpenTasks: () -> Unit,
     onOpenFriends: () -> Unit,
@@ -115,7 +116,11 @@ fun HomeScreen(
                             VipBadge(level = state.user.vipLevel)
                         }
                         Text(
-                            text = "Boxloop Live · ${state.user.familyName}",
+                            text = if (state.user.familyName.isNotBlank()) {
+                                "Boxloop Live · ${state.user.familyName}"
+                            } else {
+                                "Boxloop Live · LV.${state.user.charmLevel}"
+                            },
                             color = TextSecondary,
                             fontSize = 11.5.sp
                         )
@@ -130,12 +135,16 @@ fun HomeScreen(
             }
         }
 
-        // Floating Live Gift Ticker
-        item {
-            GlobalGiftTicker(
-                item = state.currentTicker,
-                onJoin = { onOpenRoom(state.currentTicker.roomId) }
-            )
+        // Floating Live Gift Ticker (shown only on real gift events)
+        state.currentTicker?.let { ticker ->
+            item {
+                GlobalGiftTicker(
+                    item = ticker,
+                    onJoin = {
+                        if (ticker.roomId.isNotBlank()) onOpenRoom(ticker.roomId) else onOpenRoomsLobby()
+                    }
+                )
+            }
         }
 
         // Subtle Cloud Sync Error Banner (only visible when needed)
@@ -179,7 +188,7 @@ fun HomeScreen(
                         )
                     )
                     .border(1.dp, GoldBorder, RoundedCornerShape(24.dp))
-                    .clickable { onOpenRoom("BDY21") }
+                    .clickable(onClick = onOpenRoomsLobby)
                     .testTag("home_event_banner")
             ) {
                 Canvas(modifier = Modifier.fillMaxSize()) {
@@ -208,19 +217,21 @@ fun HomeScreen(
                                     .background(CpRose)
                                     .padding(horizontal = 7.dp, vertical = 2.dp)
                             ) {
-                                Text("FEATURED EVENT", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Black)
+                                Text("LIVE HUB", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Black)
                             }
-                            Text(
-                                text = timerText,
-                                color = BrightGold,
-                                fontFamily = DisplayFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 11.sp
-                            )
+                            if (state.eventSecondsRemaining > 0L) {
+                                Text(
+                                    text = timerText,
+                                    color = BrightGold,
+                                    fontFamily = DisplayFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 11.sp
+                                )
+                            }
                         }
                         Spacer(Modifier.height(8.dp))
                         Text(
-                            text = "Neon PK Championship",
+                            text = "Start or Join a Room",
                             color = Color.White,
                             fontFamily = DisplayFontFamily,
                             fontWeight = FontWeight.Bold,
@@ -229,7 +240,7 @@ fun HomeScreen(
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            text = "2× Charm on Frost Potion & Galaxy Castle",
+                            text = "Host real-time voice stages & send live gifts",
                             color = SoftLavender,
                             fontSize = 11.5.sp,
                             maxLines = 1,
@@ -242,7 +253,7 @@ fun HomeScreen(
                                 .background(GoldShimmerBrush)
                                 .padding(horizontal = 14.dp, vertical = 5.dp)
                         ) {
-                            Text("Enter Stage →", color = PitchBlack, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
+                            Text("Explore Rooms →", color = PitchBlack, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
                         }
                     }
                     Spacer(Modifier.width(10.dp))
@@ -364,21 +375,53 @@ fun HomeScreen(
 
         // Popular Rooms Carousel
         item {
-            SectionHeader(title = "Popular Voice Rooms", actionText = "LIVE NOW", onAction = { onOpenRoom("ETJ8H") })
+            SectionHeader(title = "Popular Voice Rooms", actionText = "SEE ALL", onAction = onOpenRoomsLobby)
             Spacer(Modifier.height(10.dp))
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                items(state.rooms.take(5), key = { it.id }) { room ->
-                    PopularRoomCard(room = room, onClick = { onOpenRoom(room.id) })
+            if (state.rooms.isEmpty()) {
+                GlassCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    borderColor = GlassBorderSubtle,
+                    onClick = onOpenRoomsLobby
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 18.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(Icons.Filled.Mic, null, tint = SoftLavender, modifier = Modifier.size(28.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                "No active voice rooms yet",
+                                color = TextPrimary,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 13.5.sp
+                            )
+                            Text(
+                                "Be the first to create a room and go live.",
+                                color = TextSecondary,
+                                fontSize = 11.5.sp
+                            )
+                        }
+                        Text("Create", color = BrightGold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            } else {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    items(state.rooms.take(5), key = { it.id }) { room ->
+                        PopularRoomCard(room = room, onClick = { onOpenRoom(room.id) })
+                    }
                 }
             }
         }
 
         // Play Together / Arcade Strip
         item {
-            SectionHeader(title = "Play Together", actionText = "ARCADE", onAction = { onOpenRoom("MAF11") })
+            SectionHeader(title = "Play Together", actionText = "ARCADE", onAction = onOpenRoomsLobby)
             Spacer(Modifier.height(10.dp))
             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                items(MockData.arcadeGames, key = { it.id }) { game ->
+                items(BoxloopCatalog.arcadeGames, key = { it.id }) { game ->
                     ArcadeGameChip(game = game, onClick = { onOpenArcadeGame(game) })
                 }
             }
@@ -388,11 +431,32 @@ fun HomeScreen(
         item {
             SectionHeader(title = "Online Now", actionText = "${state.communityUsers.size} Live", onAction = null)
         }
-        items(state.communityUsers, key = { it.id }) { person ->
-            OnlineUserRow(
-                person = person,
-                onJoin = { person.activeRoomId?.let(onOpenRoom) }
-            )
+        if (state.communityUsers.isEmpty()) {
+            item {
+                GlassCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    borderColor = GlassBorderSubtle
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 20.dp, horizontal = 16.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(Icons.Filled.PeopleOutline, null, tint = SoftLavender, modifier = Modifier.size(26.dp))
+                        Text("No active users yet", color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
+                        Text("Be the first to join a voice room.", color = TextSecondary, fontSize = 11.5.sp)
+                    }
+                }
+            }
+        } else {
+            items(state.communityUsers, key = { it.id }) { person ->
+                OnlineUserRow(
+                    person = person,
+                    onJoin = { person.activeRoomId?.let(onOpenRoom) }
+                )
+            }
         }
     }
 }

@@ -28,22 +28,27 @@ service cloud.firestore {
 
     function isValidUserProfile(data) {
       return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             (!('uid' in data) || (data.uid is string && data.uid == data.userId)) &&
              data.name is string && data.name.size() >= 1 && data.name.size() <= 40 &&
+             isValidOptionalString(data, 'displayName', 40) &&
              data.handle is string && data.handle.size() >= 1 && data.handle.size() <= 32 &&
              isValidOptionalString(data, 'bio', 240) &&
+             isValidOptionalString(data, 'photoUrl', 500) &&
              isValidOptionalString(data, 'avatarUrl', 500) &&
              isValidOptionalString(data, 'coverUrl', 500) &&
+             (!('authProvider' in data) || data.authProvider in ['phone', 'facebook', 'google']) &&
              isValidOptionalString(data, 'familyName', 40) &&
              isValidOptionalString(data, 'cpPartnerName', 40) &&
              data.coins is int && data.coins >= 0 && data.coins <= 1000000000 &&
              data.charm is int && data.charm >= 0 && data.charm <= 10000000000 &&
              (!('winPoints' in data) || (data.winPoints is int && data.winPoints >= 0)) &&
-             data.level is int && data.level >= 1 && data.level <= 200 &&
-             (!('vipLevel' in data) || (data.vipLevel is int && data.vipLevel >= 1 && data.vipLevel <= 15)) &&
+             data.level is int && data.level >= 0 && data.level <= 200 &&
+             (!('vipLevel' in data) || (data.vipLevel is int && data.vipLevel >= 0 && data.vipLevel <= 15)) &&
              (!('receivedGiftCount' in data) || (data.receivedGiftCount is int && data.receivedGiftCount >= 0)) &&
              data.online is bool &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
-             data.updatedAt is timestamp && data.updatedAt <= request.time;
+             data.updatedAt is timestamp && data.updatedAt <= request.time &&
+             (!('lastSeen' in data) || (data.lastSeen is timestamp && data.lastSeen <= request.time));
     }
 
     function isValidRoom(data) {
@@ -51,13 +56,14 @@ service cloud.firestore {
              data.title is string && data.title.size() >= 1 && data.title.size() <= 60 &&
              data.hostId is string && data.hostId.size() >= 1 && data.hostId.size() <= 128 &&
              data.hostName is string && data.hostName.size() >= 1 && data.hostName.size() <= 40 &&
-             (!('hostVip' in data) || (data.hostVip is int && data.hostVip >= 1 && data.hostVip <= 15)) &&
+             (!('hostVip' in data) || (data.hostVip is int && data.hostVip >= 0 && data.hostVip <= 15)) &&
              isValidOptionalString(data, 'backgroundUrl', 500) &&
              isValidOptionalString(data, 'category', 30) &&
              isValidOptionalString(data, 'gameType', 30) &&
              isValidOptionalString(data, 'announcement', 300) &&
              isValidOptionalString(data, 'themeStyle', 40) &&
-             data.roomLevel is int && data.roomLevel >= 1 && data.roomLevel <= 100 &&
+             data.roomLevel is int && data.roomLevel >= 0 && data.roomLevel <= 100 &&
+             (!('roomXp' in data) || (data.roomXp is int && data.roomXp >= 0 && data.roomXp <= 10000000000)) &&
              (!('onlineCount' in data) || (data.onlineCount is int && data.onlineCount >= 0 && data.onlineCount <= 100000)) &&
              (!('pkScoreLeft' in data) || (data.pkScoreLeft is int && data.pkScoreLeft >= 0)) &&
              (!('pkScoreRight' in data) || (data.pkScoreRight is int && data.pkScoreRight >= 0)) &&
@@ -109,7 +115,7 @@ service cloud.firestore {
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
-    // Public Boxloop social profiles (zero PII stored here — safe for authenticated live leaderboards)
+    // Public Boxloop social profiles (zero PII stored here — no phone numbers or emails)
     match /users/{userId} {
       allow get: if isSignedIn() && isValidId(userId);
       allow list: if isSignedIn() && resource.data.charm >= 0;
@@ -119,7 +125,7 @@ service cloud.firestore {
                        request.auth.uid == userId &&
                        incoming().userId == request.auth.uid &&
                        incoming().keys().hasAll(['userId', 'name', 'handle', 'coins', 'charm', 'level', 'online', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['userId', 'name', 'handle', 'bio', 'avatarUrl', 'coverUrl', 'coins', 'charm', 'winPoints', 'level', 'vipLevel', 'familyName', 'cpPartnerName', 'receivedGiftCount', 'online', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['uid', 'userId', 'displayName', 'name', 'handle', 'bio', 'photoUrl', 'avatarUrl', 'coverUrl', 'authProvider', 'coins', 'charm', 'winPoints', 'level', 'vipLevel', 'familyName', 'cpPartnerName', 'receivedGiftCount', 'online', 'createdAt', 'updatedAt', 'lastSeen']) &&
                        isValidUserProfile(incoming());
 
       allow update: if isSignedIn() &&
@@ -127,9 +133,9 @@ service cloud.firestore {
                        isValidUserProfile(incoming()) &&
                        incoming().userId == existing().userId &&
                        incoming().createdAt == existing().createdAt && (
-                         // Action 1: Owner updates their own profile, balance, or online status
+                         // Action 1: Owner updates their own profile, balance, provider, or presence
                          (request.auth.uid == userId &&
-                          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'handle', 'bio', 'avatarUrl', 'coverUrl', 'coins', 'charm', 'winPoints', 'level', 'vipLevel', 'familyName', 'cpPartnerName', 'receivedGiftCount', 'online', 'updatedAt'])) ||
+                          incoming().diff(existing()).affectedKeys().hasOnly(['uid', 'displayName', 'name', 'handle', 'bio', 'photoUrl', 'avatarUrl', 'coverUrl', 'authProvider', 'coins', 'charm', 'winPoints', 'level', 'vipLevel', 'familyName', 'cpPartnerName', 'receivedGiftCount', 'online', 'updatedAt', 'lastSeen'])) ||
                          // Action 2: Another user sends a gift boosting only recipient charm & gift count
                          (request.auth.uid != userId &&
                           incoming().diff(existing()).affectedKeys().hasOnly(['charm', 'receivedGiftCount', 'updatedAt']) &&
@@ -140,17 +146,17 @@ service cloud.firestore {
       allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
     }
 
-    // Active voice rooms with 10-seat stage map & custom background URL
+    // Active voice rooms with 10-seat stage map & custom background URL (starts at roomLevel 0, roomXp 0)
     match /rooms/{roomId} {
       allow get: if isSignedIn() && isValidId(roomId);
-      allow list: if isSignedIn() && resource.data.roomLevel >= 1;
+      allow list: if isSignedIn() && resource.data.roomLevel >= 0;
 
       allow create: if isSignedIn() &&
                        isValidId(roomId) &&
                        incoming().roomId == roomId &&
                        incoming().hostId == request.auth.uid &&
                        incoming().keys().hasAll(['roomId', 'title', 'hostId', 'hostName', 'roomLevel', 'seats', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['roomId', 'title', 'hostId', 'hostName', 'hostVip', 'backgroundUrl', 'roomLevel', 'category', 'gameType', 'announcement', 'themeStyle', 'onlineCount', 'pkScoreLeft', 'pkScoreRight', 'pkActive', 'tags', 'seats', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['roomId', 'title', 'hostId', 'hostName', 'hostVip', 'backgroundUrl', 'roomLevel', 'roomXp', 'category', 'gameType', 'announcement', 'themeStyle', 'onlineCount', 'pkScoreLeft', 'pkScoreRight', 'pkActive', 'tags', 'seats', 'createdAt', 'updatedAt']) &&
                        isValidRoom(incoming());
 
       allow update: if isSignedIn() &&
@@ -159,11 +165,11 @@ service cloud.firestore {
                        incoming().roomId == existing().roomId &&
                        incoming().hostId == existing().hostId &&
                        incoming().createdAt == existing().createdAt && (
-                         // Action 1: Host updates room settings, BG URL, PK, or seating
+                         // Action 1: Host updates room settings, BG URL, PK, XP, or seating
                          (request.auth.uid == existing().hostId &&
-                          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'announcement', 'backgroundUrl', 'seats', 'onlineCount', 'pkScoreLeft', 'pkScoreRight', 'pkActive', 'tags', 'roomLevel', 'updatedAt'])) ||
-                         // Action 2: Participant joins/leaves/mutes seat or contributes PK gift score
-                         (incoming().diff(existing()).affectedKeys().hasOnly(['seats', 'onlineCount', 'pkScoreLeft', 'updatedAt']))
+                          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'announcement', 'backgroundUrl', 'seats', 'onlineCount', 'pkScoreLeft', 'pkScoreRight', 'pkActive', 'tags', 'roomLevel', 'roomXp', 'updatedAt'])) ||
+                         // Action 2: Participant joins/leaves/mutes seat or contributes PK/XP gift score
+                         (incoming().diff(existing()).affectedKeys().hasOnly(['seats', 'onlineCount', 'pkScoreLeft', 'roomXp', 'roomLevel', 'updatedAt']))
                        );
 
       allow delete: if isSignedIn() && isValidId(roomId) && existing().hostId == request.auth.uid;

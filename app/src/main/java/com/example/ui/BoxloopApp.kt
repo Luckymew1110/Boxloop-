@@ -35,6 +35,7 @@ import com.example.ui.components.GiftEffectOverlay
 import com.example.ui.screens.*
 import com.example.ui.theme.*
 import com.example.viewmodel.BoxloopViewModel
+import com.example.voice.NoOpVoiceAudioController
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
@@ -142,7 +143,8 @@ private fun BoxloopAuthenticatedApp(
                     repository = repo,
                     currentUserId = currentUserId,
                     isGuestMode = isGuestMode || repo == null,
-                    guestStore = guestStore
+                    guestStore = guestStore,
+                    audioController = NoOpVoiceAudioController()
                 )
             }
         }
@@ -269,6 +271,7 @@ private fun BoxloopAuthenticatedApp(
                     NavTab.HOME -> HomeScreen(
                         state = state,
                         onOpenRoom = vm::openRoom,
+                        onOpenRoomsLobby = { vm.selectTab(NavTab.ROOMS) },
                         onOpenRanking = vm::openRankingStandalone,
                         onOpenTasks = {
                             vm.selectFamilyTab(FamilyTab.TASKS)
@@ -316,6 +319,7 @@ private fun BoxloopAuthenticatedApp(
                         onDismissGacha = vm::dismissGachaReward,
                         onUpdateMotto = vm::updateFamilyMotto,
                         onOpenRoom = vm::openRoom,
+                        onOpenRoomsLobby = { vm.selectTab(NavTab.ROOMS) },
                         onOpenArcadeGame = vm::openArcadeGame,
                         modifier = contentModifier
                     )
@@ -365,7 +369,11 @@ private fun BoxloopAuthenticatedApp(
                 onOpenVoiceRoom = {
                     val roomId = game.roomId
                     vm.closeArcadeGame()
-                    vm.openRoom(roomId)
+                    if (roomId.isNotBlank() && state.rooms.any { it.id == roomId }) {
+                        vm.openRoom(roomId)
+                    } else {
+                        vm.selectTab(NavTab.ROOMS)
+                    }
                 }
             )
         }

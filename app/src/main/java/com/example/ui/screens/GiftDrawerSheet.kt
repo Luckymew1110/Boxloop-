@@ -47,7 +47,7 @@ fun GiftDrawerSheet(
         val micUsers = state.activeRoom?.seats
             ?.mapNotNull { it.occupant?.name }
             ?.distinct()
-            ?: listOf("Ankit", "Richard", "Meera Sky")
+            ?: emptyList()
         listOf("You") + micUsers
     }
     var selectedRecipient by remember(state.giftPresetRecipient) {

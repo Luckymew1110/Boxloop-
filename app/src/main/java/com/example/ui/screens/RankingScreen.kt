@@ -28,7 +28,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.data.MockData
 import com.example.model.LeaderboardEntry
 import com.example.model.RankCategory
 import com.example.model.RankTimeFilter
@@ -65,9 +64,9 @@ fun RankingScreen(
                     val pal = palettes[idx % palettes.size]
                     LeaderboardEntry(
                         rank = idx + 1,
-                        name = fs.name.ifEmpty { "Player" },
-                        subtitle = if (fs.userId == state.currentUserId) "You · LV.${fs.level}" else "Live · LV.${fs.level}",
-                        vipLevel = fs.vipLevel.toInt().coerceAtLeast(1),
+                        name = fs.effectiveName(),
+                        subtitle = if (fs.effectiveUid() == state.currentUserId) "You · LV.${fs.level}" else "Live · LV.${fs.level}",
+                        vipLevel = fs.vipLevel.toInt().coerceAtLeast(0),
                         points = fs.charm,
                         delta = if (fs.online) "LIVE" else "Active",
                         colorStart = pal.first,
@@ -81,9 +80,9 @@ fun RankingScreen(
                     val pal = palettes[idx % palettes.size]
                     LeaderboardEntry(
                         rank = idx + 1,
-                        name = fs.name.ifEmpty { "Player" },
+                        name = fs.effectiveName(),
                         subtitle = "VIP ${fs.vipLevel} · Win ${BoxloopViewModel.formatCompact(fs.winPoints)}",
-                        vipLevel = fs.vipLevel.toInt().coerceAtLeast(1),
+                        vipLevel = fs.vipLevel.toInt().coerceAtLeast(0),
                         points = fs.winPoints + fs.charm / 2L,
                         delta = if (fs.online) "LIVE" else "Active",
                         colorStart = pal.first,
@@ -98,7 +97,7 @@ fun RankingScreen(
                         rank = idx + 1,
                         name = r.title.ifEmpty { "Live Room" },
                         subtitle = "ID: ${r.roomId} · LV.${r.roomLevel}",
-                        vipLevel = r.hostVip.toInt().coerceAtLeast(1),
+                        vipLevel = r.hostVip.toInt().coerceAtLeast(0),
                         points = (r.onlineCount * 1000L) + r.pkScoreLeft + r.pkScoreRight,
                         delta = "${r.onlineCount} online",
                         colorStart = pal.first,
@@ -112,9 +111,9 @@ fun RankingScreen(
                     val pal = palettes[idx % palettes.size]
                     LeaderboardEntry(
                         rank = idx + 1,
-                        name = "${fs.name} & ${fs.cpPartnerName}",
+                        name = "${fs.effectiveName()} & ${fs.cpPartnerName}",
                         subtitle = "Live CP Bond · LV.${fs.level}",
-                        vipLevel = fs.vipLevel.toInt().coerceAtLeast(1),
+                        vipLevel = fs.vipLevel.toInt().coerceAtLeast(0),
                         points = fs.charm,
                         delta = "LIVE",
                         colorStart = pal.first,
@@ -122,7 +121,8 @@ fun RankingScreen(
                     )
                 }
             RankCategory.FAMILY -> state.liveUsers
-                .groupBy { it.familyName.ifEmpty { "VOID REIGN" } }
+                .filter { it.familyName.isNotBlank() }
+                .groupBy { it.familyName }
                 .entries
                 .map { (famName, members) ->
                     Triple(famName, "${members.size} Live Members", members.sumOf { it.charm + it.winPoints })
@@ -134,7 +134,7 @@ fun RankingScreen(
                         rank = idx + 1,
                         name = famName,
                         subtitle = sub,
-                        vipLevel = 9,
+                        vipLevel = 0,
                         points = pts,
                         delta = "LIVE",
                         colorStart = pal.first,
@@ -142,14 +142,7 @@ fun RankingScreen(
                     )
                 }
         }
-        val fallback = MockData.leaderboardFor(state.selectedRankCategory, state.selectedRankTime)
-        if (liveEntries.size >= 3) {
-            liveEntries
-        } else {
-            val liveNames = liveEntries.map { it.name.lowercase() }.toSet()
-            val merged = liveEntries + fallback.filterNot { it.name.lowercase() in liveNames }
-            merged.mapIndexed { idx, e -> e.copy(rank = idx + 1) }
-        }
+        liveEntries
     }
     val myRankNumber = remember(entries, state.user.name) {
         entries.indexOfFirst { it.name == state.user.name || it.subtitle.startsWith("You") }
@@ -253,8 +246,36 @@ fun RankingScreen(
                 }
             }
 
-            // Glowing Top 3 Podium
-            if (top3.size >= 3) {
+            // Empty State or Glowing Top 3 Podium + Ranked List
+            if (entries.isEmpty()) {
+                item {
+                    GlassCard(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
+                        borderColor = GlassBorderSubtle
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(32.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(Icons.Filled.EmojiEvents, null, tint = SoftLavender, modifier = Modifier.size(38.dp))
+                            Text(
+                                "No ranked entries yet",
+                                color = TextPrimary,
+                                fontFamily = DisplayFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 15.sp
+                            )
+                            Text(
+                                "Be the first to join and earn Charm points!",
+                                color = TextSecondary,
+                                fontSize = 12.sp,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
+                }
+            } else if (top3.size >= 3) {
                 item {
                     Box(
                         modifier = Modifier
@@ -279,11 +300,13 @@ fun RankingScreen(
                         }
                     }
                 }
-            }
-
-            // Ranked List
-            items(rest, key = { "${state.selectedRankCategory}_${it.rank}_${it.name}" }) { entry ->
-                RankRowCard(entry = entry)
+                items(rest, key = { "${state.selectedRankCategory}_${it.rank}_${it.name}" }) { entry ->
+                    RankRowCard(entry = entry)
+                }
+            } else {
+                items(entries, key = { "${state.selectedRankCategory}_${it.rank}_${it.name}" }) { entry ->
+                    RankRowCard(entry = entry)
+                }
             }
         }
 

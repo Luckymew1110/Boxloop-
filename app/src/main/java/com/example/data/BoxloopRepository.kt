@@ -25,7 +25,7 @@ class BoxloopRepository(
 
     private fun requireUserId(): String {
         return auth?.currentUser?.uid
-            ?: throw IllegalStateException("User must be signed in with Google before accessing Firestore.")
+            ?: throw IllegalStateException("User must be signed in before accessing Firestore.")
     }
 
     fun observeMyProfile(uid: String): Flow<FsUserProfile?> = flow {
@@ -67,7 +67,7 @@ class BoxloopRepository(
         val path = "rooms"
         emitAll(
             db.collection("rooms")
-                .whereGreaterThanOrEqualTo("roomLevel", 1L)
+                .whereGreaterThanOrEqualTo("roomLevel", 0L)
                 .limit(50)
                 .snapshots()
                 .map { snap ->
@@ -136,42 +136,62 @@ class BoxloopRepository(
 
     suspend fun ensureUserProfile(
         displayName: String?,
-        photoUrl: String?
+        photoUrl: String?,
+        authProvider: String
     ): Result<Unit> = runCatchingMutation(OperationType.WRITE, "users") {
         val uid = requireUserId()
         val ref = db.collection("users").document(uid)
         val snap = ref.get().await()
+        val cleanProvider = authProvider.trim().lowercase()
+            .takeIf { it in setOf("phone", "facebook", "google") } ?: "google"
+
         if (!snap.exists()) {
-            val safeName = displayName?.trim()?.take(40).orEmpty().ifEmpty { "Boxloop Star" }
+            val safeName = displayName?.trim()?.take(40).orEmpty().ifEmpty { "Boxloop User" }
             val safeHandle = "@" + safeName.lowercase()
                 .replace(Regex("[^a-z0-9]"), "")
                 .take(18)
-                .ifEmpty { "player" } + ".box"
+                .ifEmpty { "user" } + ".box"
             val payload = mutableMapOf<String, Any?>(
+                "uid" to uid,
                 "userId" to uid,
+                "displayName" to safeName,
                 "name" to safeName,
                 "handle" to safeHandle,
-                "bio" to "Live on Boxloop · Neon vibes & PK battles.",
+                "bio" to "",
+                "photoUrl" to photoUrl?.take(500),
                 "avatarUrl" to photoUrl?.take(500),
+                "authProvider" to cleanProvider,
                 "coins" to 10_000L,
                 "charm" to 0L,
                 "winPoints" to 0L,
-                "level" to 1L,
-                "vipLevel" to 1L,
-                "familyName" to "VOID REIGN",
+                "level" to 0L,
+                "vipLevel" to 0L,
+                "familyName" to "",
                 "receivedGiftCount" to 0L,
                 "online" to true,
                 "createdAt" to FieldValue.serverTimestamp(),
-                "updatedAt" to FieldValue.serverTimestamp()
+                "updatedAt" to FieldValue.serverTimestamp(),
+                "lastSeen" to FieldValue.serverTimestamp()
             ).filterValues { it != null } as Map<String, Any>
             ref.set(payload).await()
         } else {
-            ref.update(
-                mapOf(
-                    "online" to true,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
+            val updates = mutableMapOf<String, Any>(
+                "uid" to uid,
+                "authProvider" to cleanProvider,
+                "online" to true,
+                "updatedAt" to FieldValue.serverTimestamp(),
+                "lastSeen" to FieldValue.serverTimestamp()
+            )
+            if (snap.getString("displayName").isNullOrBlank()) {
+                val fallback = snap.getString("name").orEmpty().ifBlank { displayName.orEmpty() }.ifBlank { "Boxloop User" }
+                updates["displayName"] = fallback.take(40)
+            }
+            val existingPhoto = snap.getString("photoUrl") ?: snap.getString("avatarUrl")
+            if (existingPhoto.isNullOrBlank() && !photoUrl.isNullOrBlank()) {
+                updates["photoUrl"] = photoUrl.take(500)
+                updates["avatarUrl"] = photoUrl.take(500)
+            }
+            ref.update(updates).await()
         }
     }
 
@@ -180,7 +200,11 @@ class BoxloopRepository(
             val current = requireUserId()
             check(current == uid) { "Cannot update another user's presence." }
             db.collection("users").document(uid).update(
-                mapOf("online" to online, "updatedAt" to FieldValue.serverTimestamp())
+                mapOf(
+                    "online" to online,
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                    "lastSeen" to FieldValue.serverTimestamp()
+                )
             ).await()
         }
 
@@ -191,18 +215,19 @@ class BoxloopRepository(
         coverUrl: String? = null
     ): Result<Unit> = runCatchingMutation(OperationType.UPDATE, "users") {
         val uid = requireUserId()
+        val safeName = name.trim().take(40).ifEmpty { "Boxloop User" }
         val updates = mutableMapOf<String, Any?>(
-            "name" to name.trim().take(40).ifEmpty { "Boxloop Star" },
+            "displayName" to safeName,
+            "name" to safeName,
             "bio" to bio.trim().take(240),
+            "photoUrl" to avatarUrl?.take(500),
             "avatarUrl" to avatarUrl?.take(500),
             "coverUrl" to coverUrl?.take(500),
-            "updatedAt" to FieldValue.serverTimestamp()
+            "updatedAt" to FieldValue.serverTimestamp(),
+            "lastSeen" to FieldValue.serverTimestamp()
         ).filterValues { it != null } as Map<String, Any>
         db.collection("users").document(uid).update(updates).await()
     }
-
-    suspend fun updateUserCoins(delta: Long): Result<Unit> =
-        awardRewards(coinDelta = delta, charmDelta = 0L, winDelta = 0L)
 
     suspend fun awardRewards(
         coinDelta: Long,
@@ -218,14 +243,15 @@ class BoxloopRepository(
         val nextCoins = (currentCoins + coinDelta).coerceIn(0L, 1_000_000_000L)
         val nextCharm = (currentCharm + charmDelta).coerceIn(0L, 1_000_000_000L)
         val nextWin = (currentWin + winDelta).coerceIn(0L, 1_000_000_000L)
-        val nextLevel = ((nextCharm / 25_000L) + (nextWin / 10_000L) + 1L).coerceIn(1L, 200L)
+        val nextLevel = ((nextCharm / 25_000L) + (nextWin / 10_000L)).coerceIn(0L, 200L)
         ref.update(
             mapOf(
                 "coins" to nextCoins,
                 "charm" to nextCharm,
                 "winPoints" to nextWin,
                 "level" to nextLevel,
-                "updatedAt" to FieldValue.serverTimestamp()
+                "updatedAt" to FieldValue.serverTimestamp(),
+                "lastSeen" to FieldValue.serverTimestamp()
             )
         ).await()
     }
@@ -235,67 +261,36 @@ class BoxloopRepository(
         title: String,
         hostName: String,
         hostVip: Long,
-        roomLevel: Long,
         category: String,
         gameType: String,
         tags: List<String>,
         themeStyle: String,
-        announcement: String,
-        hostSeatAvatarUrl: String? = null
+        announcement: String
     ): Result<Unit> = runCatchingMutation(OperationType.CREATE, "rooms/$roomId") {
         val uid = requireUserId()
-        val hostSeat = mutableMapOf<String, Any?>(
-            "userId" to uid,
-            "name" to hostName.take(40),
-            "avatarUrl" to hostSeatAvatarUrl?.take(500),
-            "vipLevel" to hostVip.coerceIn(1L, 15L),
-            "muted" to false,
-            "locked" to false,
-            "speaking" to true
-        ).filterValues { it != null }
         val payload = mapOf(
             "roomId" to roomId,
-            "title" to title.trim().take(60).ifEmpty { "$hostName's Lounge" },
+            "title" to title.trim().take(60).ifEmpty { "$hostName's Room" },
             "hostId" to uid,
             "hostName" to hostName.take(40),
-            "hostVip" to hostVip.coerceIn(1L, 15L),
-            "roomLevel" to roomLevel.coerceIn(1L, 100L),
+            "hostVip" to hostVip.coerceIn(0L, 15L),
+            "roomLevel" to 0L,
+            "roomXp" to 0L,
             "category" to category.take(30),
             "gameType" to gameType.take(30),
             "announcement" to announcement.take(300),
             "themeStyle" to themeStyle.take(40),
-            "onlineCount" to 1L,
+            "onlineCount" to 0L,
             "pkScoreLeft" to 0L,
             "pkScoreRight" to 0L,
-            "pkActive" to true,
+            "pkActive" to false,
             "tags" to tags.take(6),
-            "seats" to mapOf("0" to hostSeat),
+            "seats" to emptyMap<String, Map<String, Any?>>(),
             "createdAt" to FieldValue.serverTimestamp(),
             "updatedAt" to FieldValue.serverTimestamp()
         )
         db.collection("rooms").document(roomId).set(payload).await()
     }
-
-    suspend fun ensureDefaultRoomExists(hostName: String, hostVip: Long, avatarUrl: String?): Result<Unit> =
-        runCatchingMutation(OperationType.CREATE, "rooms/ETJ8H") {
-            val ref = db.collection("rooms").document("ETJ8H")
-            if (!ref.get().await().exists()) {
-                val res = createRoom(
-                    roomId = "ETJ8H",
-                    title = "Midnight Neon Lounge",
-                    hostName = hostName,
-                    hostVip = hostVip,
-                    roomLevel = 11L,
-                    category = "Online",
-                    gameType = "Parties",
-                    tags = listOf("18+", "PK", "Music"),
-                    themeStyle = "NEBULA_STAGE",
-                    announcement = "Welcome to Boxloop's flagship Midnight Lounge! Tap any + seat to speak.",
-                    hostSeatAvatarUrl = avatarUrl
-                )
-                res.getOrThrow()
-            }
-        }
 
     suspend fun updateRoomSeats(
         roomId: String,
@@ -305,7 +300,7 @@ class BoxloopRepository(
         val sanitizedSeats = seats.filterKeys { it.toIntOrNull() in 0..9 }.mapValues { (_, v) ->
             v.filterValues { it != null }
         }
-        val activeCount = sanitizedSeats.count { (_, v) -> v["userId"] != null }.toLong().coerceAtLeast(1L)
+        val activeCount = sanitizedSeats.count { (_, v) -> v["userId"] != null }.toLong().coerceAtLeast(0L)
         db.collection("rooms").document(roomId).update(
             mapOf(
                 "seats" to sanitizedSeats,
@@ -380,32 +375,38 @@ class BoxloopRepository(
             throw IllegalStateException("Not enough coins ($senderCoins available, need $totalCost).")
         }
 
-        // Update sender coins (and self charm/win if self-gifting)
         if (isSelf) {
             val currentCharm = senderSnap.getLong("charm") ?: 0L
             val currentWin = senderSnap.getLong("winPoints") ?: 0L
             val currentGifts = senderSnap.getLong("receivedGiftCount") ?: 0L
-            val nextLevel = ((currentCharm + totalCharm) / 50_000L + 1L).coerceIn(1L, 200L)
+            val nextCharm = currentCharm + totalCharm
+            val nextWin = currentWin + totalCharm / 4L
+            val nextLevel = ((nextCharm / 25_000L) + (nextWin / 10_000L)).coerceIn(0L, 200L)
             senderRef.update(
                 mapOf(
                     "coins" to (senderCoins - totalCost).coerceAtLeast(0L),
-                    "charm" to (currentCharm + totalCharm),
-                    "winPoints" to (currentWin + totalCharm / 4L),
+                    "charm" to nextCharm,
+                    "winPoints" to nextWin,
                     "receivedGiftCount" to (currentGifts + quantity),
                     "level" to nextLevel,
-                    "updatedAt" to FieldValue.serverTimestamp()
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                    "lastSeen" to FieldValue.serverTimestamp()
                 )
             ).await()
         } else {
             val currentWin = senderSnap.getLong("winPoints") ?: 0L
+            val nextWin = currentWin + totalCharm / 4L
+            val currentCharm = senderSnap.getLong("charm") ?: 0L
+            val nextLevel = ((currentCharm / 25_000L) + (nextWin / 10_000L)).coerceIn(0L, 200L)
             senderRef.update(
                 mapOf(
                     "coins" to (senderCoins - totalCost).coerceAtLeast(0L),
-                    "winPoints" to (currentWin + totalCharm / 4L),
-                    "updatedAt" to FieldValue.serverTimestamp()
+                    "winPoints" to nextWin,
+                    "level" to nextLevel,
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                    "lastSeen" to FieldValue.serverTimestamp()
                 )
             ).await()
-            // Boost receiver's charm & gift count (allowed by security rules Action 2)
             val receiverRef = db.collection("users").document(targetUid)
             val receiverSnap = receiverRef.get().await()
             if (receiverSnap.exists()) {
@@ -421,7 +422,6 @@ class BoxloopRepository(
             }
         }
 
-        // Push live giftEvent & chat alert in the active room
         if (!roomId.isNullOrBlank()) {
             val eventPayload = mapOf(
                 "senderId" to senderUid,
@@ -439,16 +439,20 @@ class BoxloopRepository(
             )
             db.collection("rooms").document(roomId).collection("giftEvents").add(eventPayload).await()
 
-            // Boost room PK score so live rankings & room progress respond in real time
             try {
                 val roomRef = db.collection("rooms").document(roomId)
                 val roomSnap = roomRef.get().await()
                 if (roomSnap.exists()) {
                     val leftScore = roomSnap.getLong("pkScoreLeft") ?: 0L
-                    val pkBoost = (totalCharm / 10L).coerceAtLeast(100L)
+                    val currentXp = roomSnap.getLong("roomXp") ?: 0L
+                    val xpGain = totalCharm.coerceAtLeast(50L)
+                    val nextXp = currentXp + xpGain
+                    val nextRoomLevel = (nextXp / 100_000L).coerceIn(0L, 100L)
                     roomRef.update(
                         mapOf(
-                            "pkScoreLeft" to (leftScore + pkBoost),
+                            "pkScoreLeft" to (leftScore + (totalCharm / 10L).coerceAtLeast(10L)),
+                            "roomXp" to nextXp,
+                            "roomLevel" to nextRoomLevel,
                             "updatedAt" to FieldValue.serverTimestamp()
                         )
                     ).await()
@@ -456,7 +460,7 @@ class BoxloopRepository(
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                // Non-fatal if room doesn't exist or isn't updatable
+                // Non-fatal if host-only room level update is restricted
             }
 
             val chatText = if (isSelf) {

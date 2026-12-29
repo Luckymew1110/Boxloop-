@@ -102,8 +102,8 @@ data class UserProfile(
     val avatarColorEnd: Color,
     val customAvatarUri: String? = null,
     val customCoverUri: String? = null,
-    val receivedGiftCount: Int = 1842,
-    val winStreak: Int = 14
+    val receivedGiftCount: Int = 0,
+    val winStreak: Int = 0
 )
 
 data class CommunityUser(
@@ -138,8 +138,9 @@ data class VoiceRoom(
     val title: String,
     val hostName: String,
     val hostVip: Int,
-    val level: Int,
-    val onlineCount: Int,
+    val level: Int = 0,
+    val roomXp: Long = 0L,
+    val onlineCount: Int = 0,
     val category: String,
     val gameType: String,
     val tags: List<String>,

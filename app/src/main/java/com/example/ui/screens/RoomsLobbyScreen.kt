@@ -45,7 +45,7 @@ fun RoomsLobbyScreen(
     val filterTabs = listOf("Recents", "Online", "Joined", "Games", "Events")
     val gamePills = listOf("All", "Parties", "Carrom", "Ludo", "Draw & Guess")
 
-    val myRoom = state.rooms.firstOrNull { it.isOwnedByMe } ?: state.rooms.first()
+    val myRoom = state.rooms.firstOrNull { it.isOwnedByMe }
 
     val filteredRooms = remember(state.rooms, searchQuery, selectedFilter, selectedGamePill) {
         state.rooms.filter { room ->
@@ -133,7 +133,7 @@ fun RoomsLobbyScreen(
                 OutlinedTextField(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
-                    placeholder = { Text("Search rooms, ID (ETJ8H), or tags...", color = TextMuted, fontSize = 13.sp) },
+                    placeholder = { Text("Search rooms, ID, or tags...", color = TextMuted, fontSize = 13.sp) },
                     leadingIcon = { Icon(Icons.Filled.Search, null, tint = SoftLavender, modifier = Modifier.size(18.dp)) },
                     trailingIcon = {
                         if (searchQuery.isNotEmpty()) {
@@ -158,64 +158,127 @@ fun RoomsLobbyScreen(
                 )
             }
 
-            // "Your Room" Quick-Enter Banner
+            // "Your Room" Quick-Enter Banner or Create Room CTA
             item {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(
-                            Brush.horizontalGradient(
-                                listOf(Color(0xFF2E1065), Color(0xFF581C87), Color(0xFF1E1030))
+                if (myRoom != null) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(
+                                Brush.horizontalGradient(
+                                    listOf(Color(0xFF2E1065), Color(0xFF581C87), Color(0xFF1E1030))
+                                )
                             )
-                        )
-                        .border(1.dp, GoldBorder, RoundedCornerShape(20.dp))
-                        .clickable { onOpenRoom(myRoom.id) }
-                        .testTag("your_room_banner")
-                        .padding(12.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth()
+                            .border(1.dp, GoldBorder, RoundedCornerShape(20.dp))
+                            .clickable { onOpenRoom(myRoom.id) }
+                            .testTag("your_room_banner")
+                            .padding(12.dp)
                     ) {
-                        RoomLevelCrest(level = myRoom.level)
-                        Spacer(Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            RoomLevelCrest(level = myRoom.level)
+                            Spacer(Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        "YOUR ROOM",
+                                        color = BrightGold,
+                                        fontSize = 9.5.sp,
+                                        fontWeight = FontWeight.Black,
+                                        letterSpacing = 0.8.sp
+                                    )
+                                    Text("ID: ${myRoom.id}", color = SoftLavender, fontSize = 10.sp)
+                                }
                                 Text(
-                                    "YOUR ROOM",
+                                    text = myRoom.title,
+                                    color = Color.White,
+                                    fontFamily = DisplayFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 15.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${myRoom.onlineCount} online · Tap to enter stage",
+                                    color = TextSecondary,
+                                    fontSize = 11.sp
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(GoldShimmerBrush)
+                                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                            ) {
+                                Text("Enter", color = PitchBlack, fontSize = 11.5.sp, fontWeight = FontWeight.ExtraBold)
+                            }
+                        }
+                    }
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(
+                                Brush.horizontalGradient(
+                                    listOf(Color(0xFF2E1065), Color(0xFF581C87), Color(0xFF1E1030))
+                                )
+                            )
+                            .border(1.dp, GoldBorder, RoundedCornerShape(20.dp))
+                            .clickable { showCreateDialog = true }
+                            .testTag("create_room_banner")
+                            .padding(14.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0x44000000))
+                                    .border(1.dp, GoldBorder, CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Filled.Add, null, tint = BrightGold, modifier = Modifier.size(22.dp))
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    "CREATE YOUR VOICE ROOM",
                                     color = BrightGold,
                                     fontSize = 9.5.sp,
                                     fontWeight = FontWeight.Black,
                                     letterSpacing = 0.8.sp
                                 )
-                                Text("ID: ${myRoom.id}", color = SoftLavender, fontSize = 10.sp)
+                                Text(
+                                    text = "Start live at Level 0",
+                                    color = Color.White,
+                                    fontFamily = DisplayFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 15.sp
+                                )
+                                Text(
+                                    text = "All 10 seats open for real users",
+                                    color = TextSecondary,
+                                    fontSize = 11.sp
+                                )
                             }
-                            Text(
-                                text = myRoom.title,
-                                color = Color.White,
-                                fontFamily = DisplayFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 15.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = "${myRoom.onlineCount} online · Tap to enter stage",
-                                color = TextSecondary,
-                                fontSize = 11.sp
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(50))
-                                .background(GoldShimmerBrush)
-                                .padding(horizontal = 12.dp, vertical = 6.dp)
-                        ) {
-                            Text("Enter", color = PitchBlack, fontSize = 11.5.sp, fontWeight = FontWeight.ExtraBold)
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(GoldShimmerBrush)
+                                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                            ) {
+                                Text("Go Live", color = PitchBlack, fontSize = 11.5.sp, fontWeight = FontWeight.ExtraBold)
+                            }
                         }
                     }
                 }
@@ -284,10 +347,23 @@ fun RoomsLobbyScreen(
                             modifier = Modifier.fillMaxWidth().padding(28.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            Icon(Icons.Filled.SearchOff, null, tint = SoftLavender, modifier = Modifier.size(36.dp))
+                            Icon(
+                                if (state.rooms.isEmpty()) Icons.Filled.MicOff else Icons.Filled.SearchOff,
+                                null,
+                                tint = SoftLavender,
+                                modifier = Modifier.size(36.dp)
+                            )
                             Spacer(Modifier.height(8.dp))
-                            Text("No rooms match your filter", color = TextPrimary, fontWeight = FontWeight.SemiBold)
-                            Text("Try another tag or create your own room!", color = TextSecondary, fontSize = 12.sp)
+                            Text(
+                                if (state.rooms.isEmpty()) "No active voice rooms yet" else "No rooms match your filter",
+                                color = TextPrimary,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                if (state.rooms.isEmpty()) "Be the first to create a room and go live!" else "Try another tag or create your own room!",
+                                color = TextSecondary,
+                                fontSize = 12.sp
+                            )
                         }
                     }
                 }

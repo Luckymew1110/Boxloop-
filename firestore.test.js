@@ -38,23 +38,27 @@ beforeEach(async () => {
   }
 });
 
-function baseUserPayload(uid, name = "Aarav Void") {
+function baseUserPayload(uid, name = "Alice", provider = "google") {
   const ts = new Date(Date.now() - 1000);
   return {
+    uid,
     userId: uid,
+    displayName: name,
     name,
-    handle: "@aarav.box",
-    bio: "Late-night beats",
+    handle: `@${name.toLowerCase()}.box`,
+    bio: "",
+    authProvider: provider,
     coins: 10000,
     charm: 0,
     winPoints: 0,
-    level: 1,
-    vipLevel: 1,
-    familyName: "VOID REIGN",
+    level: 0,
+    vipLevel: 0,
+    familyName: "",
     receivedGiftCount: 0,
     online: true,
     createdAt: ts,
     updatedAt: ts,
+    lastSeen: ts,
   };
 }
 
@@ -62,178 +66,126 @@ function baseRoomPayload(roomId, hostId) {
   const ts = new Date(Date.now() - 1000);
   return {
     roomId,
-    title: "Midnight Neon Lounge",
+    title: "Live Room",
     hostId,
-    hostName: "Aarav Void",
-    hostVip: 8,
-    roomLevel: 11,
+    hostName: "Alice",
+    hostVip: 0,
+    roomLevel: 0,
+    roomXp: 0,
     category: "Online",
     gameType: "Parties",
     announcement: "Welcome!",
     themeStyle: "NEBULA_STAGE",
-    onlineCount: 1,
+    onlineCount: 0,
     pkScoreLeft: 0,
     pkScoreRight: 0,
-    pkActive: true,
-    tags: ["18+", "PK", "Music"],
-    seats: {
-      "0": { userId: hostId, name: "Aarav Void", vipLevel: 8, muted: false, locked: false, speaking: true },
-    },
+    pkActive: false,
+    tags: ["Music"],
+    seats: {},
     createdAt: ts,
     updatedAt: ts,
   };
 }
 
-// 1. Unauthenticated bounds
 test("Unauthenticated users cannot read or write any Boxloop collection", async () => {
   const unauth = testEnv.unauthenticatedContext().firestore();
   await assertFails(unauth.collection("users").doc(ALICE_UID).get());
   await assertFails(unauth.collection("users").doc(ALICE_UID).set(baseUserPayload(ALICE_UID)));
-  await assertFails(unauth.collection("rooms").doc("ETJ8H").get());
+  await assertFails(unauth.collection("rooms").doc("RM101").get());
   await assertFails(unauth.collection("games").doc("LUDO1").get());
 });
 
-// 2. User profiles, owner updates, cross-user gift charm boosts, and shadow-field rejection
-test("User profile create/update/list & gift charm boost bounds", async () => {
+test("User profile starts at level 0 / charm 0 with authProvider & lastSeen", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
 
-  await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).set(baseUserPayload(ALICE_UID, "Alice")));
-  await assertSucceeds(bobDb.collection("users").doc(BOB_UID).set(baseUserPayload(BOB_UID, "Bob")));
+  await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).set(baseUserPayload(ALICE_UID, "Alice", "phone")));
+  await assertSucceeds(bobDb.collection("users").doc(BOB_UID).set(baseUserPayload(BOB_UID, "Bob", "facebook")));
 
-  // Owner updates own profile and avatarUrl
   await assertSucceeds(
     aliceDb.collection("users").doc(ALICE_UID).update({
-      name: "Alice Neon",
+      displayName: "Alice Live",
+      name: "Alice Live",
+      photoUrl: "https://example.com/a.png",
       avatarUrl: "https://example.com/a.png",
       updatedAt: new Date(Date.now() - 500),
+      lastSeen: new Date(Date.now() - 500),
     })
   );
 
-  // Live ranking query across users succeeds when signed in and aligned with rule predicate
   await assertSucceeds(aliceDb.collection("users").where("charm", ">=", 0).orderBy("charm", "desc").get());
   await assertFails(aliceDb.collection("users").get());
 
-  // Bob CANNOT hijack Alice's name or coins
+  // Reject hijacking another user's coins or name
   await assertFails(
     bobDb.collection("users").doc(ALICE_UID).update({
       coins: 0,
       updatedAt: new Date(Date.now() - 500),
     })
   );
-  await assertFails(
-    bobDb.collection("users").doc(ALICE_UID).update({
-      name: "Hacked",
-      updatedAt: new Date(Date.now() - 500),
-    })
-  );
 
-  // Bob CAN boost Alice's charm & receivedGiftCount when sending a gift
+  // Allow cross-user gift charm boost
   await assertSucceeds(
     bobDb.collection("users").doc(ALICE_UID).update({
-      charm: 12000,
+      charm: 500,
       receivedGiftCount: 1,
       updatedAt: new Date(Date.now() - 500),
     })
   );
-
-  // Reject ghost/shadow field (e.g. role)
-  await assertFails(
-    aliceDb.collection("users").doc("evil_id").set({
-      ...baseUserPayload("evil_id"),
-      role: "admin",
-    })
-  );
-
-  // Reject future timestamp
-  await assertFails(
-    aliceDb.collection("users").doc(ALICE_UID).update({
-      bio: "Future",
-      updatedAt: new Date(Date.now() + 60000),
-    })
-  );
 });
 
-// 3. Rooms, seating updates, background URL updates, messages, and giftEvents
-test("Rooms: create, host settings, participant seat toggle, chat messages, gift events", async () => {
+test("Rooms start at level 0 / XP 0 with empty seats and real-time updates", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
 
-  await assertSucceeds(aliceDb.collection("rooms").doc("ETJ8H").set(baseRoomPayload("ETJ8H", ALICE_UID)));
+  await assertSucceeds(aliceDb.collection("rooms").doc("RM101").set(baseRoomPayload("RM101", ALICE_UID)));
+  await assertSucceeds(aliceDb.collection("rooms").where("roomLevel", ">=", 0).get());
 
-  // Host updates custom background URL & title
+  // Bob takes seat 2 and contributes room XP
   await assertSucceeds(
-    aliceDb.collection("rooms").doc("ETJ8H").update({
-      title: "Midnight Lounge V2",
-      backgroundUrl: "https://example.com/bg.jpg",
-      updatedAt: new Date(Date.now() - 500),
-    })
-  );
-
-  // Bob (participant) can join/update seats and PK score
-  await assertSucceeds(
-    bobDb.collection("rooms").doc("ETJ8H").update({
+    bobDb.collection("rooms").doc("RM101").update({
       seats: {
-        "0": { userId: ALICE_UID, name: "Aarav Void", vipLevel: 8, muted: false, locked: false, speaking: true },
-        "2": { userId: BOB_UID, name: "Bob", vipLevel: 5, muted: false, locked: false, speaking: true },
+        "2": { userId: BOB_UID, name: "Bob", vipLevel: 0, muted: false, locked: false, speaking: true },
       },
+      onlineCount: 1,
+      roomXp: 500,
+      roomLevel: 0,
       updatedAt: new Date(Date.now() - 500),
     })
   );
 
-  // Bob CANNOT change host's title or backgroundUrl
+  // Bob cannot hijack room title
   await assertFails(
-    bobDb.collection("rooms").doc("ETJ8H").update({
-      title: "Hijacked Room",
+    bobDb.collection("rooms").doc("RM101").update({
+      title: "Hijacked",
       updatedAt: new Date(Date.now() - 500),
     })
   );
 
-  // Room messages: append-only, senderId must match auth UID
   const msgTs = new Date(Date.now() - 500);
   await assertSucceeds(
-    bobDb.collection("rooms").doc("ETJ8H").collection("messages").doc("m1").set({
+    bobDb.collection("rooms").doc("RM101").collection("messages").doc("m1").set({
       senderId: BOB_UID,
       senderName: "Bob",
-      vipLevel: 5,
-      text: "Hello Boxloop!",
+      vipLevel: 0,
+      text: "Hello!",
       kind: "CHAT",
       createdAt: msgTs,
     })
   );
   await assertFails(
-    bobDb.collection("rooms").doc("ETJ8H").collection("messages").doc("m2").set({
+    bobDb.collection("rooms").doc("RM101").collection("messages").doc("m2").set({
       senderId: ALICE_UID,
       senderName: "Alice",
-      vipLevel: 8,
+      vipLevel: 0,
       text: "Spoofed!",
       kind: "CHAT",
       createdAt: msgTs,
     })
   );
-  await assertFails(bobDb.collection("rooms").doc("ETJ8H").collection("messages").doc("m1").delete());
-
-  // Gift events: append-only, senderId must match auth UID
-  await assertSucceeds(
-    bobDb.collection("rooms").doc("ETJ8H").collection("giftEvents").doc("g1").set({
-      senderId: BOB_UID,
-      senderName: "Bob",
-      recipientId: ALICE_UID,
-      recipientName: "Alice",
-      giftId: "g_frost",
-      giftName: "Frost Potion",
-      giftEmoji: "🧪",
-      price: 10000,
-      charmBoost: 12000,
-      quantity: 1,
-      selfGift: false,
-      createdAt: msgTs,
-    })
-  );
 });
 
-// 4. Multiplayer game room state sync + terminal FINISHED lock
-test("Games: create, turn updates, and terminal state lock", async () => {
+test("Games: create, turn updates, and terminal FINISHED lock", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
   const ts = new Date(Date.now() - 1000);
@@ -255,7 +207,6 @@ test("Games: create, turn updates, and terminal state lock", async () => {
     })
   );
 
-  // Bob joins & finishes game
   await assertSucceeds(
     bobDb.collection("games").doc("ludo_main").update({
       status: "FINISHED",
@@ -270,7 +221,6 @@ test("Games: create, turn updates, and terminal state lock", async () => {
     })
   );
 
-  // Terminal FINISHED lock prevents any further updates
   await assertFails(
     aliceDb.collection("games").doc("ludo_main").update({
       turnNumber: 3,

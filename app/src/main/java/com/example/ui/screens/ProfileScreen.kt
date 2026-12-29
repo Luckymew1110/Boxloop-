@@ -27,7 +27,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
-import com.example.data.MockData
+import com.example.data.BoxloopCatalog
 import com.example.ui.components.AnimatedAvatar
 import com.example.ui.components.GlassCard
 import com.example.ui.components.RoomLevelCrest
@@ -225,8 +225,15 @@ fun ProfileScreen(
 
                 // Badges Row: Age/Gender/Country, Charm/Win level, Family
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    item {
-                        InfoPill("${user.flagEmoji} ${user.gender} · ${user.age}", GlassSurfaceElevated, TextPrimary)
+                    if (user.gender.isNotBlank() || user.age > 0) {
+                        item {
+                            val label = listOfNotNull(
+                                user.flagEmoji.takeIf { it.isNotBlank() },
+                                user.gender.takeIf { it.isNotBlank() },
+                                user.age.takeIf { it > 0 }?.let { "· $it" }
+                            ).joinToString(" ")
+                            InfoPill(label, GlassSurfaceElevated, TextPrimary)
+                        }
                     }
                     item {
                         InfoPill("✨ Charm LV.${user.charmLevel}", ElectricPurple.copy(alpha = 0.28f), SoftLavender)
@@ -234,12 +241,16 @@ fun ProfileScreen(
                     item {
                         InfoPill("🏆 Win LV.${user.winLevel}", RoyalGold.copy(alpha = 0.2f), BrightGold)
                     }
-                    item {
-                        InfoPill("🛡️ ${user.familyName}", CpRose.copy(alpha = 0.22f), Color(0xFFF9A8D4))
+                    if (user.familyName.isNotBlank()) {
+                        item {
+                            InfoPill("🛡️ ${user.familyName}", CpRose.copy(alpha = 0.22f), Color(0xFFF9A8D4))
+                        }
                     }
                 }
 
-                Text(user.bio, color = TextSecondary, fontSize = 12.5.sp, lineHeight = 18.sp)
+                if (user.bio.isNotBlank()) {
+                    Text(user.bio, color = TextSecondary, fontSize = 12.5.sp, lineHeight = 18.sp)
+                }
 
                 // Stats strip
                 Row(
@@ -264,7 +275,7 @@ fun ProfileScreen(
             ) {
                 Text("Achievements", color = TextPrimary, fontFamily = DisplayFontFamily, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    items(MockData.achievements, key = { it.id }) { badge ->
+                    items(BoxloopCatalog.achievements, key = { it.id }) { badge ->
                         Column(
                             modifier = Modifier
                                 .width(92.dp)
@@ -327,7 +338,11 @@ fun ProfileScreen(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(state.family.name, color = Color.White, fontFamily = DisplayFontFamily, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
                         Text(
-                            "Rank #${state.family.weeklyRank} Weekly · ${state.family.memberCount}/${state.family.maxMembers} Members",
+                            if (state.family.weeklyRank > 0) {
+                                "Rank #${state.family.weeklyRank} Weekly · ${state.family.memberCount}/${state.family.maxMembers} Members"
+                            } else {
+                                "${state.family.memberCount}/${state.family.maxMembers} Members · Tap to open clan"
+                            },
                             color = SoftLavender,
                             fontSize = 11.5.sp
                         )
@@ -361,39 +376,47 @@ fun ProfileScreen(
             title = { Text(sheetName, color = TextPrimary, fontFamily = DisplayFontFamily, fontWeight = FontWeight.Bold) },
             text = {
                 when (sheetName) {
-                    "My Items" -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        state.inventory.forEach { inv ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(GlassSurface)
-                                    .clickable { onToggleEquip(inv.id) }
-                                    .padding(10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(inv.emoji, fontSize = 22.sp)
-                                Spacer(Modifier.width(10.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(inv.name, color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                                    Text("${inv.type} · ${inv.expiry}", color = TextMuted, fontSize = 10.5.sp)
+                    "My Items" -> if (state.inventory.isEmpty()) {
+                        Text("No items in your bag yet.", color = TextSecondary, fontSize = 13.sp)
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            state.inventory.forEach { inv ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(GlassSurface)
+                                        .clickable { onToggleEquip(inv.id) }
+                                        .padding(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(inv.emoji, fontSize = 22.sp)
+                                    Spacer(Modifier.width(10.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(inv.name, color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                        Text("${inv.type} · ${inv.expiry}", color = TextMuted, fontSize = 10.5.sp)
+                                    }
+                                    Text(
+                                        if (inv.equipped) "Equipped" else "Use",
+                                        color = if (inv.equipped) LiveEmerald else BrightGold,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
                                 }
-                                Text(
-                                    if (inv.equipped) "Equipped" else "Use",
-                                    color = if (inv.equipped) LiveEmerald else BrightGold,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
                             }
                         }
                     }
                     "CP Life" -> Text(
-                        "Bonded with ${user.cpPartnerName ?: "No partner yet"} · Nebula Ring LV.8 · 14-day voice streak together!",
+                        if (!user.cpPartnerName.isNullOrBlank()) {
+                            "Bonded with ${user.cpPartnerName}."
+                        } else {
+                            "No CP partner bonded yet."
+                        },
                         color = TextSecondary,
                         fontSize = 13.sp
                     )
                     else -> Text(
-                        "Creator Hub · ${user.receivedGiftCount} gifts received · Win streak: ${user.winStreak} PK battles. Keep hosting LV.11 rooms!",
+                        "Creator Hub · ${user.receivedGiftCount} gifts received · Win streak: ${user.winStreak}.",
                         color = TextSecondary,
                         fontSize = 13.sp
                     )
@@ -535,7 +558,7 @@ private fun ProfileSettingsDialog(
                     Icon(Icons.Filled.Logout, null, tint = DangerRed, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        if (isGuestMode) "Exit Guest / Sign in with Google" else "Sign Out",
+                        if (isGuestMode) "Exit Guest / Sign In" else "Sign Out",
                         color = DangerRed,
                         fontWeight = FontWeight.Bold,
                         fontSize = 12.5.sp
